@@ -16,13 +16,21 @@
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
     font-size:16px;line-height:1.4}
   body{padding-bottom:env(safe-area-inset-bottom)}
-  .app{max-width:640px;margin:0 auto;padding:12px}
+  .app{max-width:640px;margin:0 auto;padding:12px;padding-top:0}
+  .hdr{position:sticky;top:0;z-index:500;background:var(--bg);
+    display:flex;align-items:center;justify-content:space-between;
+    padding:10px 12px;margin:0 -12px 8px;border-bottom:1px solid var(--border)}
+  .hdr .logo{font-weight:800;font-size:18px;letter-spacing:-.2px;cursor:pointer;user-select:none}
+  .hdr .logo span{color:var(--accent)}
+  .hdr .hdr-av{cursor:pointer}
+  .hdr .hdr-av .avatar{width:38px;height:38px;flex:0 0 38px;font-size:16px}
   h1{font-size:22px;margin:8px 0 16px}
   h2{font-size:18px;margin:8px 0}
   .card{background:var(--card);border-radius:var(--radius);padding:14px;margin-bottom:12px;
     box-shadow:0 1px 2px rgba(0,0,0,.04)}
   input,textarea,select,button{font:inherit;width:100%;padding:12px;border-radius:10px;
     border:1px solid var(--border);background:#fff;color:var(--text);margin:6px 0}
+  input[type=file]{padding:8px;font-size:14px}
   input:focus,textarea:focus,select:focus{outline:none;border-color:var(--accent)}
   button{background:var(--accent);color:#fff;border:none;font-weight:600;cursor:pointer;
     position:relative;transition:opacity .15s}
@@ -47,6 +55,7 @@
   .badge.warn{background:#ffe0b3;color:#8a4b00}
   .badge.muted{background:#e5e5ea;color:#555}
   .hidden{display:none!important}
+  .empty{text-align:center;color:var(--muted);padding:28px 12px;font-size:15px}
   .item-row{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--border)}
   .item-row:last-child{border-bottom:none}
   .item-img{width:56px;height:56px;flex:0 0 56px;border-radius:10px;object-fit:cover;background:#eee;
@@ -54,6 +63,7 @@
   .item-img img{width:100%;height:100%;object-fit:cover}
   .item-title{font-weight:600;word-break:break-word}
   .item-meta{font-size:13px;color:var(--muted);word-break:break-word}
+  .item-meta a{color:var(--accent)}
   .item-actions{display:flex;flex-direction:column;gap:6px;flex:0 0 auto}
   .icon-btn{padding:6px 10px!important;font-size:16px;line-height:1;margin:0!important;width:auto!important}
   @media (min-width:500px){
@@ -64,15 +74,11 @@
   .avatar img{width:100%;height:100%;object-fit:cover}
   .avatar.lg{width:80px;height:80px;flex:0 0 80px;font-size:32px}
   .avatar.xs{width:34px;height:34px;flex:0 0 34px;font-size:14px}
-  .cover{width:100%;height:120px;object-fit:cover;border-radius:10px;background:#eee;margin-bottom:8px}
   .wl-avatar{width:48px;height:48px;flex:0 0 48px;border-radius:10px;object-fit:cover;background:#eee;
     display:flex;align-items:center;justify-content:center;color:#b0b0b5;font-size:20px;overflow:hidden}
   .wl-avatar img{width:100%;height:100%;object-fit:cover}
   .wl-avatar.lg{width:80px;height:80px;flex:0 0 80px;font-size:30px}
   .wl-avatar.xs{width:34px;height:34px;flex:0 0 34px;font-size:14px}
-  .tabs{display:flex;gap:6px;margin:8px 0 12px;overflow-x:auto;padding-bottom:2px}
-  .tabs button{flex:0 0 auto;width:auto;padding:8px 14px;background:#e5e5ea;color:var(--text);font-weight:500}
-  .tabs button.active{background:var(--accent);color:#fff}
   .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#1c1c1e;color:#fff;
     padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9999}
   .toast.show{opacity:1}
@@ -92,6 +98,10 @@
   .recipient-row{display:flex;gap:8px;align-items:center}
   .recipient-row input{flex:1}
   .recipient-row button{flex:0 0 auto;width:auto;margin:0}
+  .page-head{display:flex;align-items:center;gap:10px;margin:4px 0 12px}
+  .page-head h2{margin:0;font-size:20px}
+  .back-btn{flex:0 0 auto;width:auto;margin:0;padding:8px 12px;background:#e5e5ea;color:var(--text);
+    font-size:18px;line-height:1}
 </style>
 </head>
 <body>
@@ -131,6 +141,35 @@ async function withBusy(btn, fn){
   }
   try{ return await fn(); }
   finally{ btn.classList.remove("busy"); btn.disabled = false; }
+}
+
+// Чтение файла с устройства → dataURL (сжатие до maxSize, JPEG)
+function readImageFile(file, maxSize=512){
+  return new Promise((resolve, reject)=>{
+    if(!file){ reject(new Error("Файл не выбран")); return; }
+    if(!/^image\//.test(file.type)){ reject(new Error("Это не изображение")); return; }
+    const reader = new FileReader();
+    reader.onerror = ()=> reject(new Error("Ошибка чтения файла"));
+    reader.onload = ()=>{
+      const img = new Image();
+      img.onerror = ()=> reject(new Error("Битая картинка"));
+      img.onload = ()=>{
+        let w = img.width, h = img.height;
+        const scale = Math.min(1, maxSize/Math.max(w,h));
+        w = Math.round(w*scale); h = Math.round(h*scale);
+        const canvas = document.createElement("canvas");
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, w, h);
+        let out;
+        try{ out = canvas.toDataURL("image/jpeg", 0.82); }
+        catch(e){ out = reader.result; }
+        resolve(out);
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 const CACHE = { users:null, data:null, ts:{} };
@@ -202,9 +241,9 @@ function itemImgHTML(item){
   if(item?.image) return `<div class="item-img"><img src="${esc(item.image)}" alt=""></div>`;
   return `<div class="item-img">🖼</div>`;
 }
-function wbImage(article){
-  if(!article) return "";
-  const m = String(article).match(/\d{6,}/);
+function wbImageFromLink(link){
+  if(!link) return "";
+  const m = String(link).match(/\d{6,}/);
   if(!m) return "";
   const a = m[0];
   const vol = Math.floor(+a/100000), part = Math.floor(+a/1000);
@@ -224,6 +263,33 @@ function setSession(s){ if(s) localStorage.setItem(SESSION_KEY, JSON.stringify(s
 // ================== МОДАЛКИ ==================
 function openModal(html){ $("modalRoot").innerHTML = `<div class="modal"><div class="modal-inner">${html}</div></div>`; }
 function closeModal(){ $("modalRoot").innerHTML = ""; }
+
+// ================== ХЕДЕР ==================
+function headerHTML(s){
+  return `
+  <div class="hdr">
+    <div class="logo" id="hdrLogo">Wish<span>lists</span></div>
+    <div class="hdr-av" id="hdrAvatar" title="Профиль">
+      <div id="hdrAvSlot"></div>
+    </div>
+  </div>`;
+}
+async function fillHeaderAvatar(s){
+  try{
+    const root = await getDataRoot();
+    const d = normUser(root.users[s.userId]||{});
+    const slot = $("hdrAvSlot");
+    if(slot) slot.innerHTML = avatarHTML({ nickname:s.nickname, profile:d.profile }, "");
+  }catch(e){
+    const slot = $("hdrAvSlot");
+    if(slot) slot.innerHTML = avatarHTML({ nickname:s.nickname, profile:{} }, "");
+  }
+}
+function bindHeader(s){
+  if($("hdrLogo")) $("hdrLogo").onclick = ()=>go("home");
+  if($("hdrAvatar")) $("hdrAvatar").onclick = ()=>go("profile");
+  fillHeaderAvatar(s);
+}
 
 // ================== РОУТЕР ==================
 let state = { page:"login", params:{} };
@@ -250,7 +316,7 @@ function viewLogin(){
   return `
   <h1>Wishlists</h1>
   <div class="card">
-    <div class="tabs">
+    <div style="display:flex;gap:6px;margin:8px 0 12px">
       <button id="tabLogin" class="active">Вход</button>
       <button id="tabReg">Регистрация</button>
     </div>
@@ -319,23 +385,23 @@ function bindLogin(){
 // ================== ГЛАВНАЯ ==================
 function viewHome(s){
   return `
+  ${headerHTML(s)}
   <div class="row" style="margin-bottom:8px">
     <h1 style="margin:0">Привет, ${esc(s.nickname)}</h1>
-    <button class="small secondary" id="btnProfile" style="width:auto">Профиль</button>
     <button class="small secondary" id="btnLogoutTop" style="width:auto">Выйти</button>
   </div>
-  <div class="tabs">
-    <button class="active" id="tabMy">Мои</button>
-    <button id="tabInbox">Полученные</button>
-    <button id="tabSent">Отправленные</button>
-    ${s.role==="admin" ? '<button id="tabAdmin">Админ</button>' : ''}
+  <div style="display:flex;gap:6px;margin:8px 0 12px;overflow-x:auto;padding-bottom:2px">
+    <button class="small" id="tabMy" style="flex:0 0 auto">Мои</button>
+    <button class="small secondary" id="tabInbox" style="flex:0 0 auto">Полученные</button>
+    <button class="small secondary" id="tabSent" style="flex:0 0 auto">Отправленные</button>
+    ${s.role==="admin" ? '<button class="small secondary" id="tabAdmin" style="flex:0 0 auto">Админ</button>' : ''}
   </div>
   <button id="btnShowCreate" class="secondary">+ Новый виш-лист</button>
   <div id="createWrap" class="hidden card">
     <label class="muted req">Заголовок</label>
     <input id="newTitle">
-    <label class="muted">Обложка (ссылка)</label>
-    <input id="newCover" placeholder="https://...">
+    <label class="muted">Обложка (файл с устройства)</label>
+    <input id="newCoverFile" type="file" accept="image/*">
     <div id="newCoverPrev" class="row" style="margin-top:4px"></div>
     <label class="muted">Пометка</label>
     <input id="newNote">
@@ -346,12 +412,54 @@ function viewHome(s){
   </div>
   <div id="listsWrap"><div class="muted">Загрузка…</div></div>`;
 }
-function updateCoverPreview(inputId, previewId, titleId){
-  const inp = $(inputId), prev = $(previewId);
-  if(!inp || !prev) return;
-  const url = inp.value.trim();
-  const title = titleId ? ($(titleId)?.value.trim() || "?") : "?";
-  prev.innerHTML = wlAvatarHTML({ cover:url, title }, "lg") + `<div class="muted" style="margin-left:8px">Превью обложки</div>`;
+function bindHome(s){
+  bindHeader(s);
+  $("btnLogoutTop").onclick = ()=>{
+    if(!confirm("Выйти из аккаунта?")) return;
+    setSession(null); go("login");
+  };
+  $("tabMy").onclick = ()=>go("home");
+  $("tabInbox").onclick = ()=>go("inbox",{tab:"received"});
+  $("tabSent").onclick = ()=>go("inbox",{tab:"sent"});
+  if(s.role==="admin" && $("tabAdmin")) $("tabAdmin").onclick = ()=>go("admin");
+  $("btnShowCreate").onclick = ()=>{ $("createWrap").classList.remove("hidden"); $("btnShowCreate").classList.add("hidden"); };
+  $("btnCancelCreate").onclick = ()=>{ $("createWrap").classList.add("hidden"); $("btnShowCreate").classList.remove("hidden"); };
+  let newCoverData = "";
+  $("newCoverFile").onchange = async (e)=>{
+    try{
+      const f = e.target.files[0];
+      newCoverData = await readImageFile(f, 512);
+      $("newCoverPrev").innerHTML = wlAvatarHTML({ cover:newCoverData, title:$("newTitle").value.trim()||"?" }, "lg")
+        + `<div class="muted" style="margin-left:8px">Превью обложки</div>`;
+    }catch(err){ toast(err.message); }
+  };
+  $("btnCreate").onclick = ()=> withBusy($("btnCreate"), async ()=>{
+    const title=$("newTitle").value.trim(), note=$("newNote").value.trim();
+    if(!title) return toast("Введи заголовок");
+    const wlId = uid("wl_");
+    try{
+      await mutateBin(BIN_DATA, obj=>{
+        normData(obj);
+        obj.users[s.userId] = normUser(obj.users[s.userId] || {});
+        obj.users[s.userId].wishlists.push({
+          wishlistId:wlId, title, note, cover:newCoverData, pinned:false, deleted:false,
+          createdAt:nowISO(), updatedAt:nowISO(), lastViewedAt:null, items:[]
+        });
+        return obj;
+      });
+      await mutateBin(BIN_INDEX, obj=>{
+        obj.wishlists = obj.wishlists || [];
+        obj.wishlists.push({ wishlistId:wlId, ownerUserId:s.userId, title, createdAt:nowISO(), updatedAt:nowISO() });
+        return obj;
+      });
+      $("newTitle").value=""; $("newNote").value=""; $("newCoverFile").value="";
+      newCoverData = "";
+      $("newCoverPrev").innerHTML = "";
+      $("createWrap").classList.add("hidden"); $("btnShowCreate").classList.remove("hidden");
+      loadMyLists(s);
+    }catch(e){ toast("Ошибка: "+e.message); }
+  });
+  loadMyLists(s);
 }
 async function loadMyLists(s){
   try{
@@ -359,7 +467,7 @@ async function loadMyLists(s){
     const wrap = $("listsWrap");
     if(!wrap) return;
     const lists = data.wishlists.filter(l=>!l.deleted);
-    if(!lists.length){ wrap.innerHTML = '<div class="muted">Пока нет виш-листов</div>'; return; }
+    if(!lists.length){ wrap.innerHTML = '<div class="empty">Пока нет виш-листов</div>'; return; }
     lists.sort((a,b)=> (b.pinned?1:0)-(a.pinned?1:0) || (b.createdAt||"").localeCompare(a.createdAt||""));
     wrap.innerHTML = lists.map(l=>`
       <div class="card">
@@ -382,7 +490,7 @@ async function loadMyLists(s){
     wrap.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>go("wishlist",{id:b.dataset.open}));
     wrap.querySelectorAll("[data-editwl]").forEach(b=>b.onclick=()=>{
       const l = lists.find(x=>x.wishlistId===b.dataset.editwl);
-      if(l) openEditWishlist(s, l.wishlistId, l, loadMyLists);
+      if(l) openEditWishlist(s, l.wishlistId, l, ()=>loadMyLists(s));
     });
     wrap.querySelectorAll("[data-pin]").forEach(b=>b.onclick=()=> withBusy(b, async()=>{
       await mutateBin(BIN_DATA, obj=>{ normData(obj);
@@ -402,53 +510,13 @@ async function loadMyLists(s){
     }));
   }catch(e){ if($("listsWrap")) $("listsWrap").innerHTML = '<div class="muted">Ошибка: '+esc(e.message)+'</div>'; }
 }
-function bindHome(s){
-  $("btnProfile").onclick = ()=>go("profile");
-  $("btnLogoutTop").onclick = ()=>{
-    if(!confirm("Выйти из аккаунта?")) return;
-    setSession(null); go("login");
-  };
-  $("tabInbox").onclick = ()=>go("inbox",{tab:"received"});
-  $("tabSent").onclick = ()=>go("inbox",{tab:"sent"});
-  if(s.role==="admin" && $("tabAdmin")) $("tabAdmin").onclick = ()=>go("admin");
-  $("btnShowCreate").onclick = ()=>{ $("createWrap").classList.remove("hidden"); $("btnShowCreate").classList.add("hidden"); };
-  $("btnCancelCreate").onclick = ()=>{ $("createWrap").classList.add("hidden"); $("btnShowCreate").classList.remove("hidden"); };
-  $("newCover").oninput = ()=> updateCoverPreview("newCover","newCoverPrev","newTitle");
-  $("newTitle").oninput = ()=> updateCoverPreview("newCover","newCoverPrev","newTitle");
-  updateCoverPreview("newCover","newCoverPrev","newTitle");
-  $("btnCreate").onclick = ()=> withBusy($("btnCreate"), async ()=>{
-    const title=$("newTitle").value.trim(), note=$("newNote").value.trim(), cover=$("newCover").value.trim();
-    if(!title) return toast("Введи заголовок");
-    const wlId = uid("wl_");
-    try{
-      await mutateBin(BIN_DATA, obj=>{
-        normData(obj);
-        obj.users[s.userId] = normUser(obj.users[s.userId] || {});
-        obj.users[s.userId].wishlists.push({
-          wishlistId:wlId, title, note, cover, pinned:false, deleted:false,
-          createdAt:nowISO(), updatedAt:nowISO(), lastViewedAt:null, items:[]
-        });
-        return obj;
-      });
-      await mutateBin(BIN_INDEX, obj=>{
-        obj.wishlists = obj.wishlists || [];
-        obj.wishlists.push({ wishlistId:wlId, ownerUserId:s.userId, title, createdAt:nowISO(), updatedAt:nowISO() });
-        return obj;
-      });
-      $("newTitle").value=""; $("newNote").value=""; $("newCover").value="";
-      updateCoverPreview("newCover","newCoverPrev","newTitle");
-      $("createWrap").classList.add("hidden"); $("btnShowCreate").classList.remove("hidden");
-      loadMyLists(s);
-    }catch(e){ toast("Ошибка: "+e.message); }
-  });
-  loadMyLists(s);
-}
 
 // ================== ПРОФИЛЬ ==================
 function viewProfile(s){
   return `
+  ${headerHTML(s)}
   <div class="row" style="margin-bottom:8px">
-    <button class="small secondary" id="btnBack" style="width:auto">← Назад</button>
+    <button class="small secondary" id="btnBack" style="width:auto" title="Назад">←</button>
     <button class="small secondary" id="btnLogout" style="width:auto">Выйти</button>
   </div>
   <h1>Профиль</h1>
@@ -463,8 +531,8 @@ function viewProfile(s){
   </div>
   <div class="card">
     <h2>Изменить</h2>
-    <label class="muted">Ссылка на аватар</label>
-    <input id="pAvatar" placeholder="https://...">
+    <label class="muted">Аватар (файл с устройства)</label>
+    <input id="pAvatarFile" type="file" accept="image/*">
     <div id="pAvatarPrev" class="row" style="margin-top:4px"></div>
     <label class="muted">Ник</label>
     <input id="pNick" value="${esc(s.nickname)}">
@@ -476,9 +544,11 @@ function viewProfile(s){
   </div>`;
 }
 async function bindProfile(s){
+  bindHeader(s);
   $("btnBack").onclick = ()=>go("home");
   $("btnLogout").onclick = ()=>{ setSession(null); go("login"); };
   let d = normUser({});
+  let newAvatarData = null;
   try{
     const users = (await apiGet(BIN_USERS)).users || [];
     const me = users.find(u=>u.userId===s.userId);
@@ -486,21 +556,23 @@ async function bindProfile(s){
     d = normUser(root.users[s.userId]||{});
     const userForAvatar = { nickname: me?.nickname || s.nickname, profile: d.profile };
     $("avPreview").innerHTML = avatarHTML(userForAvatar, "lg");
-    if(d.profile.avatar) $("pAvatar").value = d.profile.avatar;
     $("pBio").value = d.profile.bio || "";
     $("bioPreview").textContent = d.profile.bio || "";
-    $("pAvatarPrev").innerHTML = avatarHTML(userForAvatar, "lg") + `<div class="muted" style="margin-left:8px">Превью</div>`;
+    $("pAvatarPrev").innerHTML = avatarHTML(userForAvatar, "lg") + `<div class="muted" style="margin-left:8px">Текущий аватар</div>`;
   }catch(e){}
-  $("pAvatar").oninput = ()=>{
-    const url = $("pAvatar").value.trim();
-    const nick = $("pNick").value.trim() || s.nickname;
-    $("pAvatarPrev").innerHTML = avatarHTML({ nickname:nick, profile:{ avatar:url, color:colorFor(nick) } }, "lg")
-      + `<div class="muted" style="margin-left:8px">Превью</div>`;
+  $("pAvatarFile").onchange = async (e)=>{
+    try{
+      const f = e.target.files[0];
+      newAvatarData = await readImageFile(f, 256);
+      const nick = $("pNick").value.trim() || s.nickname;
+      $("pAvatarPrev").innerHTML = avatarHTML({ nickname:nick, profile:{ avatar:newAvatarData, color:colorFor(nick) } }, "lg")
+        + `<div class="muted" style="margin-left:8px">Новый аватар</div>`;
+      $("avPreview").innerHTML = avatarHTML({ nickname:nick, profile:{ avatar:newAvatarData, color:colorFor(nick) } }, "lg");
+    }catch(err){ toast(err.message); }
   };
   $("btnSaveProfile").onclick = ()=> withBusy($("btnSaveProfile"), async ()=>{
     const newNick = $("pNick").value.trim();
     const newPass = $("pPass").value;
-    const newAv = $("pAvatar").value.trim();
     const newBio = $("pBio").value.trim();
     if(!newNick) return toast("Ник не может быть пустым");
     try{
@@ -517,7 +589,7 @@ async function bindProfile(s){
       await mutateBin(BIN_DATA, obj=>{
         normData(obj);
         obj.users[s.userId] = normUser(obj.users[s.userId]||{});
-        obj.users[s.userId].profile.avatar = newAv;
+        if(newAvatarData !== null) obj.users[s.userId].profile.avatar = newAvatarData;
         obj.users[s.userId].profile.bio = newBio;
         if(!obj.users[s.userId].profile.color)
           obj.users[s.userId].profile.color = colorFor(newNick);
@@ -533,17 +605,11 @@ async function bindProfile(s){
 // ================== ВИШ-ЛИСТ ==================
 function viewWishlist(s){
   return `
+  ${headerHTML(s)}
   <div class="row" style="margin-bottom:8px">
-    <button class="small secondary" id="btnBack" style="width:auto">← Назад</button>
+    <button class="small secondary" id="btnBack" style="width:auto" title="Назад">←</button>
   </div>
   <div id="wlWrap"><div class="muted">Загрузка…</div></div>`;
-}
-function updateItemImagePreview(inputId, wbId, previewId){
-  const inp = $(inputId), prev = $(previewId);
-  if(!inp || !prev) return;
-  let img = inp.value.trim();
-  if(!img && wbId && $(wbId)) img = wbImage($(wbId).value.trim());
-  prev.innerHTML = itemImgHTML({ image:img });
 }
 async function loadWishlist(s){
   const id = state.params.id;
@@ -555,7 +621,7 @@ async function loadWishlist(s){
     const ownerData = normUser(root.users[ownerId] || {});
     const l = ownerData.wishlists.find(x=>x.wishlistId===id);
     const wrap = $("wlWrap");
-    if(!l){ wrap.innerHTML='<div class="muted">Не найдено</div>'; return; }
+    if(!l){ wrap.innerHTML='<div class="empty">Не найдено</div>'; return; }
     const items = (l.items||[]).filter(i=>!i.deleted);
 
     if(isAdminViewing){
@@ -580,7 +646,7 @@ async function loadWishlist(s){
                 ${i.note?`<div class="item-meta">${esc(i.note)}</div>`:''}
                 ${i.comment?`<div class="item-meta">💬 ${esc(i.comment)}</div>`:''}
               </div>
-            </div>`).join("") : '<div class="muted">Пусто</div>'}
+            </div>`).join("") : '<div class="empty">Пусто</div>'}
         </div>`;
       $("btnBack").onclick = ()=>go("admin");
       return;
@@ -616,13 +682,11 @@ async function loadWishlist(s){
           <input id="itemCategory">
         </div>
         <div id="itemArtWrap">
-          <label class="muted">Артикул WB</label>
-          <input id="itemWb">
-          <label class="muted">Артикул Ozon</label>
-          <input id="itemOz">
+          <label class="muted">Ссылка на товар (любой магазин)</label>
+          <input id="itemLink" placeholder="https://...">
         </div>
-        <label class="muted">Ссылка на картинку</label>
-        <input id="itemImage" placeholder="https://...">
+        <label class="muted">Фото товара (файл с устройства)</label>
+        <input id="itemImageFile" type="file" accept="image/*">
         <div class="row" style="margin-top:4px">
           <div id="itemImagePrev"></div>
           <div class="muted" style="flex:1">Превью аватара товара</div>
@@ -645,8 +709,7 @@ async function loadWishlist(s){
               <div style="flex:1;min-width:0">
                 <div class="item-title">${esc(i.title)} ${statusBadge(i.status)}</div>
                 ${i.category?`<div class="item-meta">Категория: ${esc(i.category)}</div>`:''}
-                ${i.wbArticle?`<div class="item-meta">WB: ${esc(i.wbArticle)}</div>`:''}
-                ${i.ozonArticle?`<div class="item-meta">Ozon: ${esc(i.ozonArticle)}</div>`:''}
+                ${i.link?`<div class="item-meta">Ссылка: <a href="${esc(i.link)}" target="_blank" rel="noopener">${esc(i.link)}</a></div>`:''}
                 ${i.note?`<div class="item-meta">${esc(i.note)}</div>`:''}
                 ${i.comment?`<div class="item-meta">💬 ${esc(i.comment)}</div>`:''}
               </div>
@@ -655,7 +718,7 @@ async function loadWishlist(s){
                 <button class="small secondary icon-btn" data-status="${i.itemId}" title="Сменить статус">↻</button>
                 <button class="small danger icon-btn" data-rm="${i.itemId}" title="Удалить">✕</button>
               </div>
-            </div>`).join("") : '<div class="muted">Пусто</div>'}
+            </div>`).join("") : '<div class="empty">Пусто</div>'}
         </div>
       </div>`;
     $("btnBack").onclick = ()=>go("home");
@@ -668,21 +731,25 @@ async function loadWishlist(s){
       $("itemCatWrap").classList.toggle("hidden", !isItem);
       $("itemArtWrap").classList.toggle("hidden", !isItem);
     };
-    $("itemImage").oninput = ()=> updateItemImagePreview("itemImage","itemWb","itemImagePrev");
-    $("itemWb").oninput = ()=> updateItemImagePreview("itemImage","itemWb","itemImagePrev");
-    updateItemImagePreview("itemImage","itemWb","itemImagePrev");
+    let newItemImg = "";
+    $("itemImageFile").onchange = async (e)=>{
+      try{
+        const f = e.target.files[0];
+        newItemImg = await readImageFile(f, 512);
+        $("itemImagePrev").innerHTML = itemImgHTML({ image:newItemImg });
+      }catch(err){ toast(err.message); }
+    };
     $("btnAddItem").onclick = ()=> withBusy($("btnAddItem"), async ()=>{
       const type = $("itemType").value;
       const title = $("itemTitle").value.trim();
       if(!title) return toast("Введи наименование");
-      let img = $("itemImage").value.trim();
-      const wb = $("itemWb").value.trim();
-      if(!img && wb) img = wbImage(wb);
+      const link = type==="item" ? $("itemLink").value.trim() : "";
+      let img = newItemImg;
+      if(!img && link){ const wbi = wbImageFromLink(link); if(wbi) img = wbi; }
       const item = {
         itemId:uid("it_"), type, title,
         category: type==="item"?$("itemCategory").value.trim():"",
-        wbArticle: type==="item"?wb:"",
-        ozonArticle: type==="item"?$("itemOz").value.trim():"",
+        link: link,
         image: img,
         note: $("itemNote").value.trim(),
         comment: $("itemComment").value.trim(),
@@ -728,14 +795,13 @@ async function loadWishlist(s){
     }));
   }catch(e){ if($("wlWrap")) $("wlWrap").innerHTML='<div class="muted">Ошибка: '+esc(e.message)+'</div>'; }
 }
-// Редактирование только названия и авы вишлиста (содержимое не трогаем)
 function openEditWishlist(s, wlId, wl, after){
   openModal(`
     <h2>Изменить виш-лист</h2>
     <label class="muted req">Название</label>
     <input id="wTitle" value="${esc(wl.title||"")}">
-    <label class="muted">Обложка (ссылка)</label>
-    <input id="wCover" value="${esc(wl.cover||"")}" placeholder="https://...">
+    <label class="muted">Обложка (файл с устройства)</label>
+    <input id="wCoverFile" type="file" accept="image/*">
     <div class="row" style="margin-top:6px">
       <div id="wCoverPrev"></div>
       <div class="muted" style="flex:1">Превью авы вишлиста</div>
@@ -745,26 +811,28 @@ function openEditWishlist(s, wlId, wl, after){
       <button id="wSave">Сохранить</button>
       <button id="wCancel" class="secondary">Отмена</button>
     </div>`);
-  const upd = ()=>{
-    $("wCoverPrev").innerHTML = wlAvatarHTML({ cover:$("wCover").value.trim(), title:$("wTitle").value.trim() || "?" }, "lg");
+  let newCoverData = wl.cover || "";
+  const upd = ()=>{ $("wCoverPrev").innerHTML = wlAvatarHTML({ cover:newCoverData, title:$("wTitle").value.trim()||"?" }, "lg"); };
+  $("wTitle").oninput = upd; upd();
+  $("wCoverFile").onchange = async (e)=>{
+    try{
+      newCoverData = await readImageFile(e.target.files[0], 512);
+      upd();
+    }catch(err){ toast(err.message); }
   };
-  $("wTitle").oninput = upd; $("wCover").oninput = upd; upd();
   $("wCancel").onclick = closeModal;
   $("wSave").onclick = ()=> withBusy($("wSave"), async ()=>{
     const title = $("wTitle").value.trim();
-    const cover = $("wCover").value.trim();
     if(!title) return toast("Введи название");
     await mutateBin(BIN_DATA, obj=>{ normData(obj);
       const wl2 = obj.users[s.userId]?.wishlists.find(x=>x.wishlistId===wlId);
       if(wl2){
         wl2.title = title;
-        wl2.cover = cover;
+        wl2.cover = newCoverData;
         wl2.updatedAt = nowISO();
-        // items НЕ трогаем
       }
       return obj;
     });
-    // синхронизируем индекс (только title)
     try{
       await mutateBin(BIN_INDEX, obj=>{
         obj.wishlists = obj.wishlists || [];
@@ -784,12 +852,10 @@ function openEditItem(s, wlId, item){
     <input id="eTitle" value="${esc(item.title)}">
     <label class="muted">Категория</label>
     <input id="eCategory" value="${esc(item.category||"")}">
-    <label class="muted">Артикул WB</label>
-    <input id="eWb" value="${esc(item.wbArticle||"")}">
-    <label class="muted">Артикул Ozon</label>
-    <input id="eOz" value="${esc(item.ozonArticle||"")}">
-    <label class="muted">Ссылка на картинку</label>
-    <input id="eImage" value="${esc(item.image||"")}">
+    <label class="muted">Ссылка на товар (любой магазин)</label>
+    <input id="eLink" value="${esc(item.link||"")}">
+    <label class="muted">Фото товара (файл с устройства)</label>
+    <input id="eImageFile" type="file" accept="image/*">
     <div class="row" style="margin-top:4px">
       <div id="eImagePrev"></div>
       <div class="muted" style="flex:1">Превью аватара товара</div>
@@ -802,26 +868,29 @@ function openEditItem(s, wlId, item){
       <button id="eSave">Сохранить</button>
       <button id="eCancel" class="secondary">Отмена</button>
     </div>`);
-  const upd = ()=>{
-    let img = $("eImage").value.trim();
-    if(!img && $("eWb").value.trim()) img = wbImage($("eWb").value.trim());
-    $("eImagePrev").innerHTML = itemImgHTML({ image:img });
+  let curImg = item.image || "";
+  const upd = ()=>{ $("eImagePrev").innerHTML = itemImgHTML({ image:curImg }); };
+  upd();
+  $("eImageFile").onchange = async (e)=>{
+    try{
+      curImg = await readImageFile(e.target.files[0], 512);
+      upd();
+    }catch(err){ toast(err.message); }
   };
-  $("eImage").oninput = upd; $("eWb").oninput = upd; upd();
   $("eCancel").onclick = closeModal;
   $("eSave").onclick = ()=> withBusy($("eSave"), async ()=>{
     const title = $("eTitle").value.trim();
     if(!title) return toast("Введи наименование");
-    let img = $("eImage").value.trim();
-    if(!img && $("eWb").value.trim()) img = wbImage($("eWb").value.trim());
+    const link = $("eLink").value.trim();
+    let img = curImg;
+    if(!img && link){ const wbi = wbImageFromLink(link); if(wbi) img = wbi; }
     await mutateBin(BIN_DATA, obj=>{ normData(obj);
       const wl = obj.users[s.userId]?.wishlists.find(x=>x.wishlistId===wlId);
       const it = wl?.items.find(x=>x.itemId===item.itemId);
       if(it){
         it.title = title;
         it.category = $("eCategory").value.trim();
-        it.wbArticle = $("eWb").value.trim();
-        it.ozonArticle = $("eOz").value.trim();
+        it.link = link;
         it.image = img;
         it.note = $("eNote").value.trim();
         it.comment = $("eComment").value.trim();
@@ -833,13 +902,18 @@ function openEditItem(s, wlId, item){
     loadWishlist(s);
   });
 }
-function bindWishlist(s){ loadWishlist(s); }
+function bindWishlist(s){
+  bindHeader(s);
+  $("btnBack").onclick = ()=>go("home");
+  loadWishlist(s);
+}
 
 // ================== ПОДЕЛИТЬСЯ ==================
 function viewShare(s){
   return `
+  ${headerHTML(s)}
   <div class="row" style="margin-bottom:8px">
-    <button class="small secondary" id="btnBack" style="width:auto">← Назад</button>
+    <button class="small secondary" id="btnBack" style="width:auto" title="Назад">←</button>
   </div>
   <div class="card">
     <h2>Поделиться виш-листом</h2>
@@ -856,7 +930,7 @@ function viewShare(s){
     <label><input type="checkbox" id="hideTitle" style="width:auto;margin-right:6px">Название</label>
     <label><input type="checkbox" id="hideNote" style="width:auto;margin-right:6px">Пометку</label>
     <label><input type="checkbox" id="hideCategory" style="width:auto;margin-right:6px">Категорию</label>
-    <label><input type="checkbox" id="hideArticles" style="width:auto;margin-right:6px">Артикулы</label>
+    <label><input type="checkbox" id="hideArticles" style="width:auto;margin-right:6px">Ссылки</label>
     <label style="display:block;margin-top:10px"><input type="checkbox" id="showDone" style="width:auto;margin-right:6px">Показывать выполненные</label>
     <button id="btnSend">Отправить</button>
   </div>`;
@@ -875,6 +949,7 @@ function openUserProfileModal(user, profile){
   $("mClose").onclick = closeModal;
 }
 function bindShare(s){
+  bindHeader(s);
   $("btnBack").onclick = ()=>go("home");
   let selectedUser = null;
   const allUsers = [];
@@ -964,15 +1039,15 @@ function bindShare(s){
   });
 }
 
-// ================== ИНБОКС ==================
+// ================== ИНБОКС (Отправленные / Полученные) ==================
 function viewInbox(s){
+  const tab = state.params.tab || "received";
+  const title = tab==="received" ? "Полученные" : "Отправленные";
   return `
-  <div class="row" style="margin-bottom:8px">
-    <button class="small secondary" id="btnBack" style="width:auto">← Назад</button>
-  </div>
-  <div class="tabs">
-    <button id="tabRec" class="${state.params.tab==="received"?"active":""}">Полученные</button>
-    <button id="tabSent" class="${state.params.tab==="sent"?"active":""}">Отправленные</button>
+  ${headerHTML(s)}
+  <div class="page-head">
+    <button class="back-btn" id="btnBack" title="Назад">←</button>
+    <h2>${title}</h2>
   </div>
   <div id="inboxWrap"><div class="muted">Загрузка…</div></div>`;
 }
@@ -983,7 +1058,12 @@ async function loadInbox(s){
     const wrap = $("inboxWrap");
     if(!wrap) return;
     const list = tab==="received" ? d.receivedShares : d.sentShares;
-    if(!list.length){ wrap.innerHTML = '<div class="muted">Пусто</div>'; return; }
+    if(!list.length){
+      wrap.innerHTML = tab==="received"
+        ? '<div class="empty">У вас нет полученных виш-листов</div>'
+        : '<div class="empty">У вас нет отправленных виш-листов</div>';
+      return;
+    }
     list.sort((a,b)=>(b.sentAt||"").localeCompare(a.sentAt||""));
     const dataRoot = await getDataRoot();
     wrap.innerHTML = list.map(sh=>{
@@ -1001,7 +1081,7 @@ async function loadInbox(s){
              </div>
            </div>`
         : `<div class="item-title">${sh.hide?.title ? "«название скрыто»" : esc(snap.title||"")}</div>`;
-      return `<div class="card">
+      return `<div class="card" data-share-card="${esc(sh.shareId)}">
         ${tab==="received" ? `
           <div class="row" style="align-items:center;margin-bottom:6px">
             ${avatarHTML({ nickname:fromNick, profile:fromProfile }, "xs")}
@@ -1019,17 +1099,41 @@ async function loadInbox(s){
             <div style="flex:1;min-width:0">
               <div class="item-title">${sh.hide?.title?"—":esc(i.title)} ${statusBadge(i.status)}</div>
               ${!sh.hide?.category && i.category?`<div class="item-meta">Категория: ${esc(i.category)}</div>`:''}
-              ${!sh.hide?.articles && i.wbArticle?`<div class="item-meta">WB: ${esc(i.wbArticle)}</div>`:''}
+              ${!sh.hide?.articles && i.link?`<div class="item-meta">Ссылка: <a href="${esc(i.link)}" target="_blank" rel="noopener">${esc(i.link)}</a></div>`:''}
               ${!sh.hide?.note && i.note?`<div class="item-meta">${esc(i.note)}</div>`:''}
             </div>
-          </div>`).join("") : '<div class="muted">Позиции скрыты или пусты</div>'}
+          </div>`).join("") : '<div class="empty">Позиции скрыты или пусты</div>'}
+        ${tab==="sent" ? `<div class="row" style="margin-top:8px">
+            <button class="small danger" data-del-share="${esc(sh.shareId)}">Удалить</button>
+          </div>` : ''}
       </div>`;
     }).join("");
-    $("tabRec").onclick = ()=>go("inbox",{tab:"received"});
-    $("tabSent").onclick = ()=>go("inbox",{tab:"sent"});
+    // Удаление отправленного: у отправителя из sentShares, у получателя из receivedShares + notifications
+    wrap.querySelectorAll("[data-del-share]").forEach(b=>b.onclick=()=> withBusy(b, async()=>{
+      const shareId = b.dataset.delShare;
+      if(!confirm("Удалить отправленный виш-лист? Получатель больше не увидит его.")) return;
+      await mutateBin(BIN_DATA, obj=>{
+        normData(obj);
+        const me = normUser(obj.users[s.userId] || {});
+        const rec = me.sentShares.find(x=>x.shareId===shareId);
+        const toUserId = rec?.toUserId;
+        me.sentShares = me.sentShares.filter(x=>x.shareId!==shareId);
+        obj.users[s.userId] = me;
+        if(toUserId && obj.users[toUserId]){
+          const other = normUser(obj.users[toUserId]);
+          other.receivedShares = other.receivedShares.filter(x=>x.shareId!==shareId);
+          other.notifications = (other.notifications||[]).filter(n=>n.shareId!==shareId);
+          obj.users[toUserId] = other;
+        }
+        return obj;
+      });
+      toast("Удалено");
+      loadInbox(s);
+    }));
   }catch(e){ if($("inboxWrap")) $("inboxWrap").innerHTML='<div class="muted">Ошибка: '+esc(e.message)+'</div>'; }
 }
 function bindInbox(s){
+  bindHeader(s);
   $("btnBack").onclick = ()=>go("home");
   loadInbox(s);
 }
@@ -1037,8 +1141,9 @@ function bindInbox(s){
 // ================== АДМИН ==================
 function viewAdmin(s){
   return `
+  ${headerHTML(s)}
   <div class="row" style="margin-bottom:8px">
-    <button class="small secondary" id="btnBack" style="width:auto">← Назад</button>
+    <button class="small secondary" id="btnBack" style="width:auto" title="Назад">←</button>
   </div>
   <h1>Админ-панель</h1>
   <div id="adminWrap"><div class="muted">Загрузка…</div></div>`;
@@ -1080,6 +1185,7 @@ async function loadAdmin(s){
   }catch(e){ if($("adminWrap")) $("adminWrap").innerHTML='<div class="muted">Ошибка: '+esc(e.message)+'</div>'; }
 }
 function bindAdmin(s){
+  bindHeader(s);
   $("btnBack").onclick = ()=>go("home");
   loadAdmin(s);
 }
