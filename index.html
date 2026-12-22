@@ -54,6 +54,7 @@
   .badge.ok{background:#d1f7d1;color:#1b7a1b}
   .badge.warn{background:#ffe0b3;color:#8a4b00}
   .badge.muted{background:#e5e5ea;color:#555}
+  .badge.wish{background:#e8e0ff;color:#5a3fb5}
   .hidden{display:none!important}
   .empty{text-align:center;color:var(--muted);padding:28px 12px;font-size:15px}
   .item-row{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--border)}
@@ -61,6 +62,7 @@
   .item-img{width:56px;height:56px;flex:0 0 56px;border-radius:10px;object-fit:cover;background:#eee;
     display:flex;align-items:center;justify-content:center;color:#b0b0b5;font-size:22px;overflow:hidden}
   .item-img img{width:100%;height:100%;object-fit:cover}
+  .item-img.wish{background:#f1ecff;color:#7a5cd6}
   .item-title{font-weight:600;word-break:break-word}
   .item-meta{font-size:13px;color:var(--muted);word-break:break-word}
   .item-meta a{color:var(--accent)}
@@ -102,8 +104,9 @@
   .page-head h2{margin:0;font-size:20px}
   .back-btn{flex:0 0 auto;width:auto;margin:0;padding:8px 12px;background:#e5e5ea;color:var(--text);
     font-size:18px;line-height:1}
-  .menu-item{display:block;width:100%;text-align:left;background:#fff;color:var(--text);
-    border:1px solid var(--border);font-weight:500;padding:12px 14px;margin:6px 0}
+  .type-toggle{display:flex;gap:6px;margin:6px 0}
+  .type-toggle button{flex:1;background:#e5e5ea;color:var(--text);font-weight:500;margin:0}
+  .type-toggle button.active{background:var(--accent);color:#fff}
 </style>
 </head>
 <body>
@@ -173,11 +176,9 @@ function readImageFile(file, maxSize=512){
   });
 }
 
-// ===== КЭШ: только для чтения, TTL короткий; НИКОГДА не пишем из кэша обратно =====
 const CACHE = { users:null, data:null, ts:{} };
 const CACHE_TTL = 8000;
 function cacheValid(k){ return CACHE[k] && (Date.now() - (CACHE.ts[k]||0) < CACHE_TTL); }
-function invalidate(k){ CACHE[k]=null; CACHE.ts[k]=0; }
 
 async function apiGet(binId, force=false){
   if(!force){
@@ -199,7 +200,6 @@ async function apiPut(binId, data){
   if(binId===BIN_DATA){  CACHE.data=data;  CACHE.ts.data=Date.now(); }
   return r.json();
 }
-// Атомарная мутация: всегда читаем СВЕЖИЕ данные (force), потом пишем
 async function mutateBin(binId, fn){
   const cur = await apiGet(binId, true);
   const clone = JSON.parse(JSON.stringify(cur || {}));
@@ -244,6 +244,9 @@ function wlAvatarHTML(wl, size=""){
   return `<div class="wl-avatar ${size}" style="background:#e5e5ea;color:#8e8e93">${letter}</div>`;
 }
 function itemImgHTML(item){
+  if(item?.type==="wish"){
+    return `<div class="item-img wish">💫</div>`;
+  }
   if(item?.image) return `<div class="item-img"><img src="${esc(item.image)}" alt=""></div>`;
   return `<div class="item-img">🖼</div>`;
 }
@@ -254,6 +257,10 @@ function wbImageFromLink(link){
   const a = m[0];
   const vol = Math.floor(+a/100000), part = Math.floor(+a/1000);
   return `https://basket-${String((vol%10)+1).padStart(2,"0")}.wbbasket.ru/vol${vol}/part${part}/${a}/images/big/1.webp`;
+}
+function typeBadge(type){
+  if(type==="wish") return '<span class="badge wish">пожелание</span>';
+  return '';
 }
 function statusBadge(st){
   if(st==="booked") return '<span class="badge warn">забронировано</span>';
@@ -460,7 +467,7 @@ function bindHome(s){
           obj.wishlists.push({ wishlistId:wlId, ownerUserId:s.userId, title, createdAt:nowISO(), updatedAt:nowISO() });
           return obj;
         });
-      }catch(e){ /* индекс не критичен */ }
+      }catch(e){}
       $("newTitle").value=""; $("newNote").value=""; $("newCoverFile").value="";
       newCoverData = "";
       $("newCoverPrev").innerHTML = "";
@@ -621,6 +628,23 @@ function viewWishlist(s){
   </div>
   <div id="wlWrap"><div class="muted">Загрузка…</div></div>`;
 }
+function renderItemRow(i, opts={}){
+  const hide = opts.hide || {};
+  const title = hide.title ? "—" : esc(i.title);
+  const isWish = i.type === "wish";
+  return `
+    <div class="item-row">
+      ${itemImgHTML(i)}
+      <div style="flex:1;min-width:0">
+        <div class="item-title">${title} ${typeBadge(i.type)} ${statusBadge(i.status)}</div>
+        ${!isWish && !hide.category && i.category?`<div class="item-meta">Категория: ${esc(i.category)}</div>`:''}
+        ${!isWish && !hide.articles && i.link?`<div class="item-meta">Ссылка: <a href="${esc(i.link)}" target="_blank" rel="noopener">${esc(i.link)}</a></div>`:''}
+        ${!hide.note && i.note?`<div class="item-meta">${esc(i.note)}</div>`:''}
+        ${i.comment?`<div class="item-meta">💬 ${esc(i.comment)}</div>`:''}
+      </div>
+      ${opts.actions || ''}
+    </div>`;
+}
 async function loadWishlist(s){
   const id = state.params.id;
   const ownerId = state.params.owner || s.userId;
@@ -647,16 +671,7 @@ async function loadWishlist(s){
         </div>
         <div class="card">
           <h2>Позиции (${items.length})</h2>
-          ${items.length? items.map(i=>`
-            <div class="item-row">
-              ${itemImgHTML(i)}
-              <div style="flex:1;min-width:0">
-                <div class="item-title">${esc(i.title)} ${statusBadge(i.status)}</div>
-                ${i.category?`<div class="item-meta">Категория: ${esc(i.category)}</div>`:''}
-                ${i.note?`<div class="item-meta">${esc(i.note)}</div>`:''}
-                ${i.comment?`<div class="item-meta">💬 ${esc(i.comment)}</div>`:''}
-              </div>
-            </div>`).join("") : '<div class="empty">Пусто</div>'}
+          ${items.length? items.map(i=>renderItemRow(i)).join("") : '<div class="empty">Пусто</div>'}
         </div>`;
       $("btnBack").onclick = ()=>go("admin");
       return;
@@ -686,7 +701,10 @@ async function loadWishlist(s){
         <label class="muted req">Наименование</label>
         <input id="itemTitle">
         <label class="muted">Тип</label>
-        <select id="itemType"><option value="item">Предмет</option><option value="wish">Пожелание</option></select>
+        <div class="type-toggle" id="addTypeToggle">
+          <button data-type="item" class="active">Предмет</button>
+          <button data-type="wish">Пожелание</button>
+        </div>
         <div id="itemCatWrap">
           <label class="muted">Категория</label>
           <input id="itemCategory">
@@ -694,12 +712,12 @@ async function loadWishlist(s){
         <div id="itemArtWrap">
           <label class="muted">Ссылка на товар (любой магазин)</label>
           <input id="itemLink" placeholder="https://...">
-        </div>
-        <label class="muted">Фото товара (файл с устройства)</label>
-        <input id="itemImageFile" type="file" accept="image/*">
-        <div class="row" style="margin-top:4px">
-          <div id="itemImagePrev"></div>
-          <div class="muted" style="flex:1">Превью аватара товара</div>
+          <label class="muted">Фото товара (файл с устройства)</label>
+          <input id="itemImageFile" type="file" accept="image/*">
+          <div class="row" style="margin-top:4px">
+            <div id="itemImagePrev"></div>
+            <div class="muted" style="flex:1">Превью аватара товара</div>
+          </div>
         </div>
         <label class="muted">Пометка</label>
         <input id="itemNote">
@@ -713,22 +731,14 @@ async function loadWishlist(s){
       <div class="card">
         <h2>Позиции (${items.length})</h2>
         <div>
-          ${items.length? items.map(i=>`
-            <div class="item-row">
-              ${itemImgHTML(i)}
-              <div style="flex:1;min-width:0">
-                <div class="item-title">${esc(i.title)} ${statusBadge(i.status)}</div>
-                ${i.category?`<div class="item-meta">Категория: ${esc(i.category)}</div>`:''}
-                ${i.link?`<div class="item-meta">Ссылка: <a href="${esc(i.link)}" target="_blank" rel="noopener">${esc(i.link)}</a></div>`:''}
-                ${i.note?`<div class="item-meta">${esc(i.note)}</div>`:''}
-                ${i.comment?`<div class="item-meta">💬 ${esc(i.comment)}</div>`:''}
-              </div>
+          ${items.length? items.map(i=>renderItemRow(i, {
+            actions: `
               <div class="item-actions">
                 <button class="small secondary icon-btn" data-edit="${i.itemId}" title="Редактировать">✎</button>
                 <button class="small secondary icon-btn" data-status="${i.itemId}" title="Сменить статус">↻</button>
                 <button class="small danger icon-btn" data-rm="${i.itemId}" title="Удалить">✕</button>
-              </div>
-            </div>`).join("") : '<div class="empty">Пусто</div>'}
+              </div>`
+          })).join("") : '<div class="empty">Пусто</div>'}
         </div>
       </div>`;
     $("btnBack").onclick = ()=>go("home");
@@ -736,11 +746,21 @@ async function loadWishlist(s){
     $("btnEditWlHere").onclick = ()=> openEditWishlist(s, id, l, ()=>loadWishlist(s));
     $("btnShowAdd").onclick = ()=>{ $("addWrap").classList.remove("hidden"); $("btnShowAdd").classList.add("hidden"); };
     $("btnCancelAdd").onclick = ()=>{ $("addWrap").classList.add("hidden"); $("btnShowAdd").classList.remove("hidden"); };
-    $("itemType").onchange = ()=>{
-      const isItem = $("itemType").value==="item";
+
+    let addType = "item";
+    const applyAddType = ()=>{
+      const isItem = addType === "item";
       $("itemCatWrap").classList.toggle("hidden", !isItem);
       $("itemArtWrap").classList.toggle("hidden", !isItem);
+      $("addTypeToggle").querySelectorAll("button").forEach(b=>{
+        b.classList.toggle("active", b.dataset.type === addType);
+      });
     };
+    $("addTypeToggle").querySelectorAll("button").forEach(b=>{
+      b.onclick = ()=>{ addType = b.dataset.type; applyAddType(); };
+    });
+    applyAddType();
+
     let newItemImg = "";
     $("itemImageFile").onchange = async (e)=>{
       try{
@@ -750,16 +770,20 @@ async function loadWishlist(s){
       }catch(err){ toast(err.message); }
     };
     $("btnAddItem").onclick = ()=> withBusy($("btnAddItem"), async ()=>{
-      const type = $("itemType").value;
+      const type = addType;
       const title = $("itemTitle").value.trim();
       if(!title) return toast("Введи наименование");
-      const link = type==="item" ? $("itemLink").value.trim() : "";
-      let img = newItemImg;
-      if(!img && link){ const wbi = wbImageFromLink(link); if(wbi) img = wbi; }
+      let link = "", category = "", img = "";
+      if(type === "item"){
+        link = $("itemLink").value.trim();
+        category = $("itemCategory").value.trim();
+        img = newItemImg;
+        if(!img && link){ const wbi = wbImageFromLink(link); if(wbi) img = wbi; }
+      }
       const item = {
         itemId:uid("it_"), type, title,
-        category: type==="item"?$("itemCategory").value.trim():"",
-        link: link,
+        category,
+        link,
         image: img,
         note: $("itemNote").value.trim(),
         comment: $("itemComment").value.trim(),
@@ -856,19 +880,27 @@ function openEditWishlist(s, wlId, wl, after){
   });
 }
 function openEditItem(s, wlId, item){
+  const isWish = item.type === "wish";
   openModal(`
     <h2>Редактировать позицию</h2>
     <label class="muted req">Наименование</label>
     <input id="eTitle" value="${esc(item.title)}">
-    <label class="muted">Категория</label>
-    <input id="eCategory" value="${esc(item.category||"")}">
-    <label class="muted">Ссылка на товар (любой магазин)</label>
-    <input id="eLink" value="${esc(item.link||"")}">
-    <label class="muted">Фото товара (файл с устройства)</label>
-    <input id="eImageFile" type="file" accept="image/*">
-    <div class="row" style="margin-top:4px">
-      <div id="eImagePrev"></div>
-      <div class="muted" style="flex:1">Превью аватара товара</div>
+    <label class="muted">Тип</label>
+    <div class="type-toggle" id="eTypeToggle">
+      <button data-type="item" class="${isWish?'':'active'}">Предмет</button>
+      <button data-type="wish" class="${isWish?'active':''}">Пожелание</button>
+    </div>
+    <div id="eItemOnly" class="${isWish?'hidden':''}">
+      <label class="muted">Категория</label>
+      <input id="eCategory" value="${esc(item.category||"")}">
+      <label class="muted">Ссылка на товар (любой магазин)</label>
+      <input id="eLink" value="${esc(item.link||"")}">
+      <label class="muted">Фото товара (файл с устройства)</label>
+      <input id="eImageFile" type="file" accept="image/*">
+      <div class="row" style="margin-top:4px">
+        <div id="eImagePrev"></div>
+        <div class="muted" style="flex:1">Превью аватара товара</div>
+      </div>
     </div>
     <label class="muted">Пометка</label>
     <input id="eNote" value="${esc(item.note||"")}">
@@ -879,8 +911,19 @@ function openEditItem(s, wlId, item){
       <button id="eCancel" class="secondary">Отмена</button>
     </div>`);
   let curImg = item.image || "";
-  const upd = ()=>{ $("eImagePrev").innerHTML = itemImgHTML({ image:curImg }); };
+  const upd = ()=>{ if($("eImagePrev")) $("eImagePrev").innerHTML = itemImgHTML({ image:curImg }); };
   upd();
+  let eType = isWish ? "wish" : "item";
+  const applyType = ()=>{
+    $("eItemOnly").classList.toggle("hidden", eType !== "item");
+    $("eTypeToggle").querySelectorAll("button").forEach(b=>{
+      b.classList.toggle("active", b.dataset.type === eType);
+    });
+  };
+  $("eTypeToggle").querySelectorAll("button").forEach(b=>{
+    b.onclick = ()=>{ eType = b.dataset.type; applyType(); };
+  });
+  applyType();
   $("eImageFile").onchange = async (e)=>{
     try{
       curImg = await readImageFile(e.target.files[0], 512);
@@ -891,15 +934,20 @@ function openEditItem(s, wlId, item){
   $("eSave").onclick = ()=> withBusy($("eSave"), async ()=>{
     const title = $("eTitle").value.trim();
     if(!title) return toast("Введи наименование");
-    const link = $("eLink").value.trim();
-    let img = curImg;
-    if(!img && link){ const wbi = wbImageFromLink(link); if(wbi) img = wbi; }
+    let category = "", link = "", img = "";
+    if(eType === "item"){
+      category = $("eCategory").value.trim();
+      link = $("eLink").value.trim();
+      img = curImg;
+      if(!img && link){ const wbi = wbImageFromLink(link); if(wbi) img = wbi; }
+    }
     await mutateBin(BIN_DATA, obj=>{ normData(obj);
       const wl = obj.users[s.userId]?.wishlists.find(x=>x.wishlistId===wlId);
       const it = wl?.items.find(x=>x.itemId===item.itemId);
       if(it){
+        it.type = eType;
         it.title = title;
-        it.category = $("eCategory").value.trim();
+        it.category = category;
         it.link = link;
         it.image = img;
         it.note = $("eNote").value.trim();
@@ -1103,16 +1151,7 @@ async function loadInbox(s){
         ${wlPreview}
         ${tab==="sent" ? `<div class="item-meta">Кому: ${esc(sh.toUserId)} • ${fmtDate(sh.sentAt)}</div>` : ''}
         ${sh.comment?`<div class="item-meta">💬 ${esc(sh.comment)}</div>`:''}
-        ${items.length? items.map(i=>`
-          <div class="item-row">
-            ${itemImgHTML(i)}
-            <div style="flex:1;min-width:0">
-              <div class="item-title">${sh.hide?.title?"—":esc(i.title)} ${statusBadge(i.status)}</div>
-              ${!sh.hide?.category && i.category?`<div class="item-meta">Категория: ${esc(i.category)}</div>`:''}
-              ${!sh.hide?.articles && i.link?`<div class="item-meta">Ссылка: <a href="${esc(i.link)}" target="_blank" rel="noopener">${esc(i.link)}</a></div>`:''}
-              ${!sh.hide?.note && i.note?`<div class="item-meta">${esc(i.note)}</div>`:''}
-            </div>
-          </div>`).join("") : '<div class="empty">Позиции скрыты или пусты</div>'}
+        ${items.length? items.map(i=>renderItemRow(i, { hide: sh.hide })).join("") : '<div class="empty">Позиции скрыты или пусты</div>'}
         ${tab==="sent" ? `<div class="row" style="margin-top:8px">
             <button class="small danger" data-del-share="${esc(sh.shareId)}">Удалить</button>
           </div>` : ''}
@@ -1185,7 +1224,7 @@ async function loadAdmin(s){
             </div>
             ${items.map(i=>`<div class="item-row" style="padding:6px 0">
               ${itemImgHTML(i)}
-              <div style="flex:1;min-width:0"><div class="item-meta">• ${esc(i.title)} ${statusBadge(i.status)}</div></div>
+              <div style="flex:1;min-width:0"><div class="item-meta">• ${esc(i.title)} ${typeBadge(i.type)} ${statusBadge(i.status)}</div></div>
             </div>`).join("")}
           </div>`;
         }).join("")}
@@ -1201,7 +1240,6 @@ function bindAdmin(s){
 
 // ================== СТАРТ ==================
 (async function init(){
-  // ВАЖНО: никаких mutateBin(BIN_DATA,...) на старте — чтобы не затереть данные устаревшим кэшем.
   try{
     const usersRoot = await apiGet(BIN_USERS, true);
     const users = usersRoot.users || [];
