@@ -49,7 +49,9 @@
   .hidden{display:none!important}
   .item-row{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--border)}
   .item-row:last-child{border-bottom:none}
-  .item-img{width:56px;height:56px;flex:0 0 56px;border-radius:10px;object-fit:cover;background:#eee}
+  .item-img{width:56px;height:56px;flex:0 0 56px;border-radius:10px;object-fit:cover;background:#eee;
+    display:flex;align-items:center;justify-content:center;color:#b0b0b5;font-size:22px;overflow:hidden}
+  .item-img img{width:100%;height:100%;object-fit:cover}
   .item-title{font-weight:600;word-break:break-word}
   .item-meta{font-size:13px;color:var(--muted);word-break:break-word}
   .item-actions{display:flex;flex-direction:column;gap:6px;flex:0 0 auto}
@@ -61,7 +63,12 @@
     justify-content:center;font-weight:700;color:#fff;font-size:20px;overflow:hidden}
   .avatar img{width:100%;height:100%;object-fit:cover}
   .avatar.lg{width:80px;height:80px;flex:0 0 80px;font-size:32px}
+  .avatar.xs{width:34px;height:34px;flex:0 0 34px;font-size:14px}
   .cover{width:100%;height:120px;object-fit:cover;border-radius:10px;background:#eee;margin-bottom:8px}
+  .wl-avatar{width:48px;height:48px;flex:0 0 48px;border-radius:10px;object-fit:cover;background:#eee;
+    display:flex;align-items:center;justify-content:center;color:#b0b0b5;font-size:20px;overflow:hidden}
+  .wl-avatar img{width:100%;height:100%;object-fit:cover}
+  .wl-avatar.lg{width:80px;height:80px;flex:0 0 80px;font-size:30px}
   .tabs{display:flex;gap:6px;margin:8px 0 12px;overflow-x:auto;padding-bottom:2px}
   .tabs button{flex:0 0 auto;width:auto;padding:8px 14px;background:#e5e5ea;color:var(--text);font-weight:500}
   .tabs button.active{background:var(--accent);color:#fff}
@@ -69,7 +76,8 @@
     padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9999}
   .toast.show{opacity:1}
   .suggest{background:#fff;border:1px solid var(--border);border-radius:10px;margin-top:-4px;overflow:hidden}
-  .suggest div{padding:10px 12px;cursor:pointer;border-bottom:1px solid var(--border)}
+  .suggest div{padding:10px 12px;cursor:pointer;border-bottom:1px solid var(--border);
+    display:flex;align-items:center;gap:8px}
   .suggest div:last-child{border-bottom:none}
   .suggest div:active{background:#f0f0f5}
   .admin-box{margin-top:8px;padding:8px;background:#f5f5f7;border-radius:8px}
@@ -79,6 +87,10 @@
     padding:16px;max-height:90vh;overflow:auto}
   @media (min-width:641px){ .modal{align-items:center} .modal-inner{border-radius:16px} }
   @media (max-width:400px){ .app{padding:8px} h1{font-size:20px} }
+  .bio{font-size:13px;color:var(--muted);white-space:pre-wrap;word-break:break-word}
+  .recipient-row{display:flex;gap:8px;align-items:center}
+  .recipient-row input{flex:1}
+  .recipient-row button{flex:0 0 auto;width:auto;margin:0}
 </style>
 </head>
 <body>
@@ -178,6 +190,16 @@ function avatarHTML(user, size="") {
   const letter = esc(nick.trim()[0]?.toUpperCase() || "?");
   if(img) return `<div class="avatar ${size}"><img src="${esc(img)}" alt=""></div>`;
   return `<div class="avatar ${size}" style="background:${color}">${letter}</div>`;
+}
+function wlAvatarHTML(wl, size=""){
+  const img = wl?.cover;
+  if(img) return `<div class="wl-avatar ${size}"><img src="${esc(img)}" alt=""></div>`;
+  const letter = esc((wl?.title||"?").trim()[0]?.toUpperCase() || "?");
+  return `<div class="wl-avatar ${size}" style="background:#e5e5ea;color:#8e8e93">${letter}</div>`;
+}
+function itemImgHTML(item){
+  if(item?.image) return `<div class="item-img"><img src="${esc(item.image)}" alt=""></div>`;
+  return `<div class="item-img">🖼</div>`;
 }
 function wbImage(article){
   if(!article) return "";
@@ -312,6 +334,7 @@ function viewHome(s){
     <input id="newTitle">
     <label class="muted">Обложка (ссылка)</label>
     <input id="newCover" placeholder="https://...">
+    <div id="newCoverPrev" class="row" style="margin-top:4px"></div>
     <label class="muted">Пометка</label>
     <input id="newNote">
     <div class="row">
@@ -320,6 +343,13 @@ function viewHome(s){
     </div>
   </div>
   <div id="listsWrap"><div class="muted">Загрузка…</div></div>`;
+}
+function updateCoverPreview(inputId, previewId, titleId){
+  const inp = $(inputId), prev = $(previewId);
+  if(!inp || !prev) return;
+  const url = inp.value.trim();
+  const title = titleId ? ($(titleId)?.value.trim() || "?") : "?";
+  prev.innerHTML = wlAvatarHTML({ cover:url, title }, "lg") + `<div class="muted" style="margin-left:8px">Превью обложки</div>`;
 }
 async function loadMyLists(s){
   try{
@@ -331,10 +361,14 @@ async function loadMyLists(s){
     lists.sort((a,b)=> (b.pinned?1:0)-(a.pinned?1:0) || (b.createdAt||"").localeCompare(a.createdAt||""));
     wrap.innerHTML = lists.map(l=>`
       <div class="card">
-        ${l.cover?`<img class="cover" src="${esc(l.cover)}" alt="">`:''}
-        <div class="item-title">${l.pinned?'📌 ':''}${esc(l.title)}</div>
-        <div class="item-meta">${esc(l.wishlistId)} • создан ${fmtDate(l.createdAt)}</div>
-        ${l.note?`<div class="item-meta">${esc(l.note)}</div>`:''}
+        <div class="row" style="align-items:flex-start">
+          ${wlAvatarHTML(l,"lg")}
+          <div style="flex:1;min-width:0">
+            <div class="item-title">${l.pinned?'📌 ':''}${esc(l.title)}</div>
+            <div class="item-meta">${esc(l.wishlistId)} • создан ${fmtDate(l.createdAt)}</div>
+            ${l.note?`<div class="item-meta">${esc(l.note)}</div>`:''}
+          </div>
+        </div>
         <div class="row" style="margin-top:8px">
           <button class="small" data-open="${l.wishlistId}">Открыть</button>
           <button class="small secondary" data-pin="${l.wishlistId}">${l.pinned?'Открепить':'Закрепить'}</button>
@@ -368,6 +402,9 @@ function bindHome(s){
   if(s.role==="admin" && $("tabAdmin")) $("tabAdmin").onclick = ()=>go("admin");
   $("btnShowCreate").onclick = ()=>{ $("createWrap").classList.remove("hidden"); $("btnShowCreate").classList.add("hidden"); };
   $("btnCancelCreate").onclick = ()=>{ $("createWrap").classList.add("hidden"); $("btnShowCreate").classList.remove("hidden"); };
+  $("newCover").oninput = ()=> updateCoverPreview("newCover","newCoverPrev","newTitle");
+  $("newTitle").oninput = ()=> updateCoverPreview("newCover","newCoverPrev","newTitle");
+  updateCoverPreview("newCover","newCoverPrev","newTitle");
   $("btnCreate").onclick = ()=> withBusy($("btnCreate"), async ()=>{
     const title=$("newTitle").value.trim(), note=$("newNote").value.trim(), cover=$("newCover").value.trim();
     if(!title) return toast("Введи заголовок");
@@ -388,6 +425,7 @@ function bindHome(s){
         return obj;
       });
       $("newTitle").value=""; $("newNote").value=""; $("newCover").value="";
+      updateCoverPreview("newCover","newCoverPrev","newTitle");
       $("createWrap").classList.add("hidden"); $("btnShowCreate").classList.remove("hidden");
       loadMyLists(s);
     }catch(e){ toast("Ошибка: "+e.message); }
@@ -404,10 +442,11 @@ function viewProfile(s){
   </div>
   <h1>Профиль</h1>
   <div class="card">
-    <div class="row"><div id="avPreview"></div>
-      <div style="flex:1">
+    <div class="row" style="align-items:flex-start"><div id="avPreview"></div>
+      <div style="flex:1;min-width:0">
         <div class="item-title">${esc(s.nickname)}</div>
         <div class="item-meta">ID: ${esc(s.userId)}</div>
+        <div id="bioPreview" class="bio" style="margin-top:4px"></div>
       </div>
     </div>
   </div>
@@ -415,8 +454,11 @@ function viewProfile(s){
     <h2>Изменить</h2>
     <label class="muted">Ссылка на аватар</label>
     <input id="pAvatar" placeholder="https://...">
+    <div id="pAvatarPrev" class="row" style="margin-top:4px"></div>
     <label class="muted">Ник</label>
     <input id="pNick" value="${esc(s.nickname)}">
+    <label class="muted">О себе</label>
+    <textarea id="pBio" rows="3" placeholder="Пара слов о себе"></textarea>
     <label class="muted">Новый пароль</label>
     <input id="pPass" type="password" placeholder="Оставь пустым, чтобы не менять">
     <button id="btnSaveProfile">Сохранить</button>
@@ -425,19 +467,30 @@ function viewProfile(s){
 async function bindProfile(s){
   $("btnBack").onclick = ()=>go("home");
   $("btnLogout").onclick = ()=>{ setSession(null); go("login"); };
+  let d = normUser({});
   try{
     const users = (await apiGet(BIN_USERS)).users || [];
     const me = users.find(u=>u.userId===s.userId);
     const root = await getDataRoot();
-    const d = normUser(root.users[s.userId]||{});
+    d = normUser(root.users[s.userId]||{});
     const userForAvatar = { nickname: me?.nickname || s.nickname, profile: d.profile };
     $("avPreview").innerHTML = avatarHTML(userForAvatar, "lg");
     if(d.profile.avatar) $("pAvatar").value = d.profile.avatar;
+    $("pBio").value = d.profile.bio || "";
+    $("bioPreview").textContent = d.profile.bio || "";
+    $("pAvatarPrev").innerHTML = avatarHTML(userForAvatar, "lg") + `<div class="muted" style="margin-left:8px">Превью</div>`;
   }catch(e){}
+  $("pAvatar").oninput = ()=>{
+    const url = $("pAvatar").value.trim();
+    const nick = $("pNick").value.trim() || s.nickname;
+    $("pAvatarPrev").innerHTML = avatarHTML({ nickname:nick, profile:{ avatar:url, color:colorFor(nick) } }, "lg")
+      + `<div class="muted" style="margin-left:8px">Превью</div>`;
+  };
   $("btnSaveProfile").onclick = ()=> withBusy($("btnSaveProfile"), async ()=>{
     const newNick = $("pNick").value.trim();
     const newPass = $("pPass").value;
     const newAv = $("pAvatar").value.trim();
+    const newBio = $("pBio").value.trim();
     if(!newNick) return toast("Ник не может быть пустым");
     try{
       await mutateBin(BIN_USERS, obj=>{
@@ -454,6 +507,7 @@ async function bindProfile(s){
         normData(obj);
         obj.users[s.userId] = normUser(obj.users[s.userId]||{});
         obj.users[s.userId].profile.avatar = newAv;
+        obj.users[s.userId].profile.bio = newBio;
         if(!obj.users[s.userId].profile.color)
           obj.users[s.userId].profile.color = colorFor(newNick);
         return obj;
@@ -473,6 +527,13 @@ function viewWishlist(s){
   </div>
   <div id="wlWrap"><div class="muted">Загрузка…</div></div>`;
 }
+function updateItemImagePreview(inputId, wbId, previewId){
+  const inp = $(inputId), prev = $(previewId);
+  if(!inp || !prev) return;
+  let img = inp.value.trim();
+  if(!img && wbId && $(wbId)) img = wbImage($(wbId).value.trim());
+  prev.innerHTML = itemImgHTML({ image:img });
+}
 async function loadWishlist(s){
   const id = state.params.id;
   const ownerId = state.params.owner || s.userId;
@@ -489,14 +550,19 @@ async function loadWishlist(s){
     if(isAdminViewing){
       wrap.innerHTML = `
         <div class="card">
-          <h2>${esc(l.title)} <span class="badge">чужой</span></h2>
-          <div class="muted">Владелец: ${esc(ownerId)} • ID: ${esc(l.wishlistId)}</div>
+          <div class="row" style="align-items:flex-start">
+            ${wlAvatarHTML(l,"lg")}
+            <div style="flex:1;min-width:0">
+              <h2 style="margin:0">${esc(l.title)} <span class="badge">чужой</span></h2>
+              <div class="muted">Владелец: ${esc(ownerId)} • ID: ${esc(l.wishlistId)}</div>
+            </div>
+          </div>
         </div>
         <div class="card">
           <h2>Позиции (${items.length})</h2>
           ${items.length? items.map(i=>`
             <div class="item-row">
-              ${i.image?`<img class="item-img" src="${esc(i.image)}">`:'<div class="item-img"></div>'}
+              ${itemImgHTML(i)}
               <div style="flex:1;min-width:0">
                 <div class="item-title">${esc(i.title)} ${statusBadge(i.status)}</div>
                 ${i.category?`<div class="item-meta">Категория: ${esc(i.category)}</div>`:''}
@@ -516,10 +582,15 @@ async function loadWishlist(s){
 
     wrap.innerHTML = `
       <div class="card">
-        ${l.cover?`<img class="cover" src="${esc(l.cover)}">`:''}
-        <h2>${esc(l.title)}</h2>
-        <div class="muted">ID: ${esc(l.wishlistId)} • изменён ${fmtDate(l.updatedAt)}</div>
-        <button class="small secondary" id="btnShareHere">Поделиться</button>
+        <div class="row" style="align-items:flex-start">
+          ${wlAvatarHTML(l,"lg")}
+          <div style="flex:1;min-width:0">
+            <h2 style="margin:0">${esc(l.title)}</h2>
+            <div class="muted">ID: ${esc(l.wishlistId)} • изменён ${fmtDate(l.updatedAt)}</div>
+          </div>
+        </div>
+        <button class="small secondary" id="btnShareHere" style="margin-top:8px">Поделиться</button>
+        <button class="small secondary" id="btnEditCover" style="margin-top:8px">Изменить обложку</button>
       </div>
       <button id="btnShowAdd" class="secondary">+ Добавить позицию</button>
       <div id="addWrap" class="hidden card">
@@ -539,6 +610,10 @@ async function loadWishlist(s){
         </div>
         <label class="muted">Ссылка на картинку</label>
         <input id="itemImage" placeholder="https://...">
+        <div class="row" style="margin-top:4px">
+          <div id="itemImagePrev"></div>
+          <div class="muted" style="flex:1">Превью аватара товара</div>
+        </div>
         <label class="muted">Пометка</label>
         <input id="itemNote">
         <label class="muted">Комментарий</label>
@@ -553,7 +628,7 @@ async function loadWishlist(s){
         <div>
           ${items.length? items.map(i=>`
             <div class="item-row">
-              ${i.image?`<img class="item-img" src="${esc(i.image)}">`:'<div class="item-img"></div>'}
+              ${itemImgHTML(i)}
               <div style="flex:1;min-width:0">
                 <div class="item-title">${esc(i.title)} ${statusBadge(i.status)}</div>
                 ${i.category?`<div class="item-meta">Категория: ${esc(i.category)}</div>`:''}
@@ -572,6 +647,7 @@ async function loadWishlist(s){
       </div>`;
     $("btnBack").onclick = ()=>go("home");
     $("btnShareHere").onclick = ()=>go("share",{id});
+    $("btnEditCover").onclick = ()=> openEditCover(s, id, l);
     $("btnShowAdd").onclick = ()=>{ $("addWrap").classList.remove("hidden"); $("btnShowAdd").classList.add("hidden"); };
     $("btnCancelAdd").onclick = ()=>{ $("addWrap").classList.add("hidden"); $("btnShowAdd").classList.remove("hidden"); };
     $("itemType").onchange = ()=>{
@@ -579,6 +655,9 @@ async function loadWishlist(s){
       $("itemCatWrap").classList.toggle("hidden", !isItem);
       $("itemArtWrap").classList.toggle("hidden", !isItem);
     };
+    $("itemImage").oninput = ()=> updateItemImagePreview("itemImage","itemWb","itemImagePrev");
+    $("itemWb").oninput = ()=> updateItemImagePreview("itemImage","itemWb","itemImagePrev");
+    updateItemImagePreview("itemImage","itemWb","itemImagePrev");
     $("btnAddItem").onclick = ()=> withBusy($("btnAddItem"), async ()=>{
       const type = $("itemType").value;
       const title = $("itemTitle").value.trim();
@@ -636,6 +715,33 @@ async function loadWishlist(s){
     }));
   }catch(e){ if($("wlWrap")) $("wlWrap").innerHTML='<div class="muted">Ошибка: '+esc(e.message)+'</div>'; }
 }
+function openEditCover(s, wlId, wl){
+  openModal(`
+    <h2>Обложка виш-листа</h2>
+    <label class="muted">Ссылка на картинку</label>
+    <input id="cCover" value="${esc(wl.cover||"")}" placeholder="https://...">
+    <div class="row" style="margin-top:6px">
+      <div id="cCoverPrev"></div>
+      <div class="muted" style="flex:1">Превью обложки</div>
+    </div>
+    <div class="row">
+      <button id="cSave">Сохранить</button>
+      <button id="cCancel" class="secondary">Отмена</button>
+    </div>`);
+  const upd = ()=>{ $("cCoverPrev").innerHTML = wlAvatarHTML({ cover:$("cCover").value.trim(), title:wl.title }, "lg"); };
+  $("cCover").oninput = upd; upd();
+  $("cCancel").onclick = closeModal;
+  $("cSave").onclick = ()=> withBusy($("cSave"), async ()=>{
+    const cover = $("cCover").value.trim();
+    await mutateBin(BIN_DATA, obj=>{ normData(obj);
+      const wl2 = obj.users[s.userId]?.wishlists.find(x=>x.wishlistId===wlId);
+      if(wl2){ wl2.cover = cover; wl2.updatedAt = nowISO(); }
+      return obj;
+    });
+    closeModal();
+    loadWishlist(s);
+  });
+}
 function openEditItem(s, wlId, item){
   openModal(`
     <h2>Редактировать позицию</h2>
@@ -649,6 +755,10 @@ function openEditItem(s, wlId, item){
     <input id="eOz" value="${esc(item.ozonArticle||"")}">
     <label class="muted">Ссылка на картинку</label>
     <input id="eImage" value="${esc(item.image||"")}">
+    <div class="row" style="margin-top:4px">
+      <div id="eImagePrev"></div>
+      <div class="muted" style="flex:1">Превью аватара товара</div>
+    </div>
     <label class="muted">Пометка</label>
     <input id="eNote" value="${esc(item.note||"")}">
     <label class="muted">Комментарий</label>
@@ -657,6 +767,12 @@ function openEditItem(s, wlId, item){
       <button id="eSave">Сохранить</button>
       <button id="eCancel" class="secondary">Отмена</button>
     </div>`);
+  const upd = ()=>{
+    let img = $("eImage").value.trim();
+    if(!img && $("eWb").value.trim()) img = wbImage($("eWb").value.trim());
+    $("eImagePrev").innerHTML = itemImgHTML({ image:img });
+  };
+  $("eImage").oninput = upd; $("eWb").oninput = upd; upd();
   $("eCancel").onclick = closeModal;
   $("eSave").onclick = ()=> withBusy($("eSave"), async ()=>{
     const title = $("eTitle").value.trim();
@@ -693,8 +809,12 @@ function viewShare(s){
   <div class="card">
     <h2>Поделиться виш-листом</h2>
     <label class="muted req">Получатель</label>
-    <input id="toUser" placeholder="Начни вводить ник" autocomplete="off">
+    <div class="recipient-row">
+      <input id="toUser" placeholder="Начни вводить ник" autocomplete="off">
+      <button class="small secondary hidden" id="btnRecipientProfile" style="width:auto">Профиль</button>
+    </div>
     <div id="suggest" class="suggest hidden"></div>
+    <div id="recipientPreview" style="margin-top:6px"></div>
     <label class="muted">Комментарий</label>
     <input id="comment">
     <label class="muted" style="display:block;margin-top:8px">Скрыть:</label>
@@ -706,28 +826,73 @@ function viewShare(s){
     <button id="btnSend">Отправить</button>
   </div>`;
 }
+function openUserProfileModal(user, profile){
+  openModal(`
+    <div class="row" style="align-items:flex-start">
+      ${avatarHTML({ nickname:user.nickname, profile }, "lg")}
+      <div style="flex:1;min-width:0">
+        <h2 style="margin:0">${esc(user.nickname)}</h2>
+        <div class="item-meta">ID: ${esc(user.userId)}</div>
+        <div class="bio" style="margin-top:6px">${profile?.bio ? esc(profile.bio) : '<span class="muted">О себе не указано</span>'}</div>
+      </div>
+    </div>
+    <div class="row" style="margin-top:12px"><button class="secondary" id="mClose">Закрыть</button></div>`);
+  $("mClose").onclick = closeModal;
+}
 function bindShare(s){
   $("btnBack").onclick = ()=>go("home");
   let selectedUser = null;
   const allUsers = [];
+  let dataRootCache = null;
   (async ()=>{
     try{
       const users = (await apiGet(BIN_USERS)).users || [];
       users.forEach(u=>{ if(u.userId!==s.userId) allUsers.push(u); });
+      dataRootCache = await getDataRoot();
     }catch(e){}
   })();
+  function clearSelected(){
+    selectedUser = null;
+    $("btnRecipientProfile").classList.add("hidden");
+    $("recipientPreview").innerHTML = "";
+  }
+  function showRecipientProfile(userId){
+    const u = allUsers.find(x=>x.userId===userId);
+    if(!u){ toast("Пользователь не найден"); return; }
+    const prof = normUser(dataRootCache?.users?.[userId] || {}).profile;
+    openUserProfileModal(u, prof);
+  }
+  $("btnRecipientProfile").onclick = ()=>{
+    if(selectedUser) showRecipientProfile(selectedUser);
+  };
   $("toUser").oninput = ()=>{
     const q = $("toUser").value.trim().toLowerCase();
     const box = $("suggest");
-    if(!q){ box.classList.add("hidden"); box.innerHTML=""; selectedUser=null; return; }
+    clearSelected();
+    if(!q){ box.classList.add("hidden"); box.innerHTML=""; return; }
     const found = allUsers.filter(u=>u.nickname.toLowerCase().includes(q)).slice(0,6);
     if(!found.length){ box.classList.add("hidden"); box.innerHTML=""; return; }
-    box.innerHTML = found.map(u=>`<div data-uid="${esc(u.userId)}">${esc(u.nickname)} <span class="muted">${esc(u.userId)}</span></div>`).join("");
+    box.innerHTML = found.map(u=>{
+      const prof = normUser(dataRootCache?.users?.[u.userId] || {}).profile;
+      return `<div data-uid="${esc(u.userId)}">${avatarHTML({nickname:u.nickname, profile:prof},"xs")}
+        <span>${esc(u.nickname)}</span><span class="muted" style="margin-left:auto">${esc(u.userId)}</span></div>`;
+    }).join("");
     box.classList.remove("hidden");
     box.querySelectorAll("[data-uid]").forEach(el=>el.onclick=()=>{
       selectedUser = el.dataset.uid;
-      $("toUser").value = el.textContent.trim();
+      const u = allUsers.find(x=>x.userId===selectedUser);
+      $("toUser").value = u ? u.nickname : "";
       box.classList.add("hidden");
+      $("btnRecipientProfile").classList.remove("hidden");
+      const prof = normUser(dataRootCache?.users?.[selectedUser] || {}).profile;
+      $("recipientPreview").innerHTML = `
+        <div class="row" style="align-items:flex-start">
+          ${avatarHTML({nickname:u.nickname, profile:prof},"xs")}
+          <div style="flex:1;min-width:0">
+            <div class="item-title">${esc(u.nickname)}</div>
+            <div class="bio">${prof?.bio ? esc(prof.bio) : '<span class="muted">О себе не указано</span>'}</div>
+          </div>
+        </div>`;
     });
   };
   $("btnSend").onclick = ()=> withBusy($("btnSend"), async ()=>{
@@ -785,17 +950,39 @@ async function loadInbox(s){
     const list = tab==="received" ? d.receivedShares : d.sentShares;
     if(!list.length){ wrap.innerHTML = '<div class="muted">Пусто</div>'; return; }
     list.sort((a,b)=>(b.sentAt||"").localeCompare(a.sentAt||""));
+    // подтянем профили отправителей
+    const dataRoot = await getDataRoot();
     wrap.innerHTML = list.map(sh=>{
       const snap = sh.snapshot || {};
       const items = (snap.items||[]).filter(i=> !i.deleted && (sh.showDone || i.status!=="bought"));
+      const fromId = sh.fromUserId;
+      const fromNick = sh.fromNickname || fromId;
+      const fromProfile = fromId ? normUser(dataRoot.users[fromId]||{}).profile : {};
+      const wlPreview = (tab==="received")
+        ? `<div class="row" style="align-items:flex-start;margin:6px 0">
+             ${wlAvatarHTML({ cover:snap.cover, title:snap.title },"xs")}
+             <div style="flex:1;min-width:0">
+               <div class="item-title">${sh.hide?.title ? "«название скрыто»" : esc(snap.title||"")}</div>
+               ${snap.cover && !sh.hide?.title ? `<div class="item-meta">вишлист</div>` : ''}
+             </div>
+           </div>`
+        : `<div class="item-title">${sh.hide?.title ? "«название скрыто»" : esc(snap.title||"")}</div>`;
       return `<div class="card">
-        <div class="item-title">${sh.hide?.title ? "«название скрыто»" : esc(snap.title||"")}</div>
-        <div class="item-meta">${tab==="received"?("От: "+esc(sh.fromNickname||sh.fromUserId)):("Кому: "+esc(sh.toUserId))} • ${fmtDate(sh.sentAt)}</div>
+        ${tab==="received" ? `
+          <div class="row" style="align-items:center;margin-bottom:6px">
+            ${avatarHTML({ nickname:fromNick, profile:fromProfile }, "xs")}
+            <div style="flex:1;min-width:0">
+              <div class="item-title">От: ${esc(fromNick)}</div>
+              <div class="item-meta">${fmtDate(sh.sentAt)}</div>
+            </div>
+          </div>` : ''}
+        ${wlPreview}
+        ${tab==="sent" ? `<div class="item-meta">Кому: ${esc(sh.toUserId)} • ${fmtDate(sh.sentAt)}</div>` : ''}
         ${sh.comment?`<div class="item-meta">💬 ${esc(sh.comment)}</div>`:''}
         ${items.length? items.map(i=>`
           <div class="item-row">
-            ${i.image?`<img class="item-img" src="${esc(i.image)}">`:'<div class="item-img"></div>'}
-            <div style="flex:1">
+            ${itemImgHTML(i)}
+            <div style="flex:1;min-width:0">
               <div class="item-title">${sh.hide?.title?"—":esc(i.title)} ${statusBadge(i.status)}</div>
               ${!sh.hide?.category && i.category?`<div class="item-meta">Категория: ${esc(i.category)}</div>`:''}
               ${!sh.hide?.articles && i.wbArticle?`<div class="item-meta">WB: ${esc(i.wbArticle)}</div>`:''}
@@ -832,17 +1019,26 @@ async function loadAdmin(s){
       const d = normUser(allData[u.userId] || {});
       const lists = d.wishlists;
       return `<div class="card">
-        <div class="row">${avatarHTML({nickname:u.nickname, profile:d.profile})}
-          <div style="flex:1"><div class="item-title">${esc(u.nickname)} <span class="badge">${u.role}</span></div>
-          <div class="item-meta">ID: ${esc(u.userId)}</div></div>
+        <div class="row" style="align-items:flex-start">${avatarHTML({nickname:u.nickname, profile:d.profile},"lg")}
+          <div style="flex:1;min-width:0"><div class="item-title">${esc(u.nickname)} <span class="badge">${u.role}</span></div>
+          <div class="item-meta">ID: ${esc(u.userId)}</div>
+          ${d.profile.bio?`<div class="bio">${esc(d.profile.bio)}</div>`:''}</div>
         </div>
-        <div class="item-meta">Листов: ${lists.length} • отправлено: ${d.sentShares.length} • получено: ${d.receivedShares.length}</div>
+        <div class="item-meta" style="margin-top:6px">Листов: ${lists.length} • отправлено: ${d.sentShares.length} • получено: ${d.receivedShares.length}</div>
         ${lists.map(l=>{
           const items = (l.items||[]).filter(i=>!i.deleted);
           return `<div class="admin-box">
-            <div class="item-title">${l.deleted?"🗑 ":""}${esc(l.title)}</div>
-            <div class="item-meta">${esc(l.wishlistId)} • позиций: ${items.length}</div>
-            ${items.map(i=>`<div class="item-meta">• ${esc(i.title)} ${statusBadge(i.status)}</div>`).join("")}
+            <div class="row" style="align-items:flex-start">
+              ${wlAvatarHTML(l,"xs")}
+              <div style="flex:1;min-width:0">
+                <div class="item-title">${l.deleted?"🗑 ":""}${esc(l.title)}</div>
+                <div class="item-meta">${esc(l.wishlistId)} • позиций: ${items.length}</div>
+              </div>
+            </div>
+            ${items.map(i=>`<div class="item-row" style="padding:6px 0">
+              ${itemImgHTML(i)}
+              <div style="flex:1;min-width:0"><div class="item-meta">• ${esc(i.title)} ${statusBadge(i.status)}</div></div>
+            </div>`).join("")}
           </div>`;
         }).join("")}
       </div>`;
