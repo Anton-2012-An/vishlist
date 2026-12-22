@@ -146,12 +146,7 @@ async function withBusy(btn, fn){
     const s=document.createElement("span"); s.className="spin"; btn.prepend(s);
   }
   try{ return await fn(); }
-  catch(e){
-    // показываем ошибку пользователю, не даём упасть молча
-    console.error(e);
-    if(e && e.message) toast(e.message);
-    throw e;
-  }
+  catch(e){ console.error(e); if(e && e.message) toast(e.message); throw e; }
   finally{ btn.classList.remove("busy"); btn.disabled = false; }
 }
 
@@ -251,9 +246,7 @@ function wlAvatarHTML(wl, size=""){
   return `<div class="wl-avatar ${size}" style="background:#e5e5ea;color:#8e8e93">${letter}</div>`;
 }
 function itemImgHTML(item){
-  if(item?.type==="wish"){
-    return `<div class="item-img wish">💫</div>`;
-  }
+  if(item?.type==="wish"){ return `<div class="item-img wish">💫</div>`; }
   if(item?.image) return `<div class="item-img"><img src="${esc(item.image)}" alt=""></div>`;
   return `<div class="item-img">🖼</div>`;
 }
@@ -265,10 +258,7 @@ function wbImageFromLink(link){
   const vol = Math.floor(+a/100000), part = Math.floor(+a/1000);
   return `https://basket-${String((vol%10)+1).padStart(2,"0")}.wbbasket.ru/vol${vol}/part${part}/${a}/images/big/1.webp`;
 }
-function typeBadge(type){
-  if(type==="wish") return '<span class="badge wish">пожелание</span>';
-  return '';
-}
+function typeBadge(type){ return type==="wish" ? '<span class="badge wish">пожелание</span>' : ''; }
 function statusBadge(st){
   if(st==="booked") return '<span class="badge warn">забронировано</span>';
   if(st==="bought") return '<span class="badge ok">куплено</span>';
@@ -295,7 +285,7 @@ function headerHTML(s){
   return `
   <div class="hdr">
     <div class="logo" id="hdrLogo" title="На главную">Wish<span>lists</span></div>
-    <div class="hdr-av" id="hdrAvatar" title="Выйти из аккаунта">
+    <div class="hdr-av" id="hdrAvatar" title="Профиль">
       <div id="hdrAvSlot"></div>
     </div>
   </div>`;
@@ -313,10 +303,7 @@ async function fillHeaderAvatar(s){
 }
 function bindHeader(s){
   if($("hdrLogo")) $("hdrLogo").onclick = ()=>go("home");
-  if($("hdrAvatar")) $("hdrAvatar").onclick = ()=>{
-    if(!confirm("Выйти из аккаунта?")) return;
-    logout();
-  };
+  if($("hdrAvatar")) $("hdrAvatar").onclick = ()=>go("profile");
   fillHeaderAvatar(s);
 }
 
@@ -373,12 +360,12 @@ function bindLogin(){
 
   $("btnLogin").onclick = ()=> withBusy($("btnLogin"), async ()=>{
     const nick = $("lNick").value.trim(), pass = $("lPass").value;
-    if(!nick||!pass) { toast("Заполни ник и пароль"); return; }
+    if(!nick||!pass){ toast("Заполни ник и пароль"); return; }
     try{
       const root = await apiGet(BIN_USERS, true);
       const users = root.users || [];
       const u = users.find(x=>x.nickname.toLowerCase()===nick.toLowerCase());
-      if(!u || u.password!==pass) { toast("Неверный ник или пароль"); return; }
+      if(!u || u.password!==pass){ toast("Неверный ник или пароль"); return; }
       setSession({userId:u.userId, nickname:u.nickname, role:u.role});
       go("home");
     }catch(e){ toast("Ошибка сети: "+e.message); }
@@ -386,9 +373,9 @@ function bindLogin(){
 
   $("btnReg").onclick = ()=> withBusy($("btnReg"), async ()=>{
     const nick = $("rNick").value.trim(), p1=$("rPass").value, p2=$("rPass2").value;
-    if(!nick||!p1) { toast("Заполни поля"); return; }
-    if(p1!==p2) { toast("Пароли не совпадают"); return; }
-    if(!/^[A-Za-zА-Яа-яЁё0-9_\- ]{2,30}$/.test(nick)) { toast("Ник: 2–30 символов"); return; }
+    if(!nick||!p1){ toast("Заполни поля"); return; }
+    if(p1!==p2){ toast("Пароли не совпадают"); return; }
+    if(!/^[A-Za-zА-Яа-яЁё0-9_\- ]{2,30}$/.test(nick)){ toast("Ник: 2–30 символов"); return; }
     try{
       let createdUser = null;
       await mutateBin(BIN_USERS, obj=>{
@@ -461,7 +448,7 @@ function bindHome(s){
   };
   $("btnCreate").onclick = ()=> withBusy($("btnCreate"), async ()=>{
     const title=$("newTitle").value.trim(), note=$("newNote").value.trim();
-    if(!title) { toast("Введи заголовок"); return; }
+    if(!title){ toast("Введи заголовок"); return; }
     const wlId = uid("wl_");
     try{
       await mutateBin(BIN_DATA, obj=>{
@@ -548,6 +535,7 @@ function viewProfile(s){
   ${headerHTML(s)}
   <div class="row" style="margin-bottom:8px">
     <button class="small secondary" id="btnBack" style="width:auto" title="Назад">←</button>
+    <button class="small secondary" id="btnLogout" style="width:auto">Выйти</button>
   </div>
   <h1>Профиль</h1>
   <div class="card">
@@ -576,6 +564,7 @@ function viewProfile(s){
 async function bindProfile(s){
   bindHeader(s);
   $("btnBack").onclick = ()=>go("home");
+  $("btnLogout").onclick = ()=>{ setSession(null); go("login"); };
   let d = normUser({});
   let newAvatarData = null;
   try{
@@ -603,7 +592,7 @@ async function bindProfile(s){
     const newNick = $("pNick").value.trim();
     const newPass = $("pPass").value;
     const newBio = $("pBio").value.trim();
-    if(!newNick) { toast("Ник не может быть пустым"); return; }
+    if(!newNick){ toast("Ник не может быть пустым"); return; }
     try{
       await mutateBin(BIN_USERS, obj=>{
         obj.users = obj.users || [];
@@ -784,7 +773,7 @@ async function loadWishlist(s){
     $("btnAddItem").onclick = ()=> withBusy($("btnAddItem"), async ()=>{
       const type = addType;
       const title = $("itemTitle").value.trim();
-      if(!title) { toast("Введи наименование"); return; }
+      if(!title){ toast("Введи наименование"); return; }
       let link = "", category = "", img = "";
       if(type === "item"){
         link = $("itemLink").value.trim();
@@ -794,9 +783,7 @@ async function loadWishlist(s){
       }
       const item = {
         itemId:uid("it_"), type, title,
-        category,
-        link,
-        image: img,
+        category, link, image: img,
         note: $("itemNote").value.trim(),
         comment: $("itemComment").value.trim(),
         status: "want",
@@ -826,7 +813,7 @@ async function loadWishlist(s){
     wrap.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{
       const wl = (ownerData.wishlists||[]).find(x=>x.wishlistId===id);
       const it = wl?.items.find(x=>x.itemId===b.dataset.edit);
-      if(!it) { toast("Позиция не найдена"); return; }
+      if(!it){ toast("Позиция не найдена"); return; }
       openEditItem(s, id, it);
     });
     wrap.querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=> withBusy(b, async()=>{
@@ -842,7 +829,6 @@ async function loadWishlist(s){
   }catch(e){ if($("wlWrap")) $("wlWrap").innerHTML='<div class="muted">Ошибка: '+esc(e.message)+'</div>'; }
 }
 
-// ===== Модалка редактирования виш-листа: при успехе закрывается, при ошибке — остаётся и показывает ошибку =====
 function openEditWishlist(s, wlId, wl, after){
   openModal(`
     <h2>Изменить виш-лист</h2>
@@ -892,19 +878,17 @@ function openEditWishlist(s, wlId, wl, after){
           if(idx){ idx.title = title; idx.updatedAt = nowISO(); }
           return obj;
         });
-      }catch(e){ /* индекс не критичен */ }
+      }catch(e){}
       closeModal();
       toast("Сохранено");
       if(typeof after === "function") after();
     }catch(e){
       modalError("Ошибка: " + (e?.message || "не удалось сохранить"));
       toast("Ошибка: " + (e?.message || "не удалось сохранить"));
-      // окно остаётся открытым
     }
   });
 }
 
-// ===== Модалка редактирования позиции: аналогично =====
 function openEditItem(s, wlId, item){
   const isWish = item.type === "wish";
   openModal(`
@@ -995,6 +979,7 @@ function openEditItem(s, wlId, item){
     }
   });
 }
+
 function bindWishlist(s){
   bindHeader(s);
   $("btnBack").onclick = ()=>go("home");
@@ -1105,7 +1090,7 @@ function bindShare(s){
       const match = allUsers.find(u=>u.userId===raw || u.nickname.toLowerCase()===raw.toLowerCase());
       if(match) toUser = match.userId;
     }
-    if(!toUser) { toast("Выбери получателя"); return; }
+    if(!toUser){ toast("Выбери получателя"); return; }
     const comment = $("comment").value.trim();
     const hide = { title:$("hideTitle").checked, note:$("hideNote").checked,
       category:$("hideCategory").checked, articles:$("hideArticles").checked };
@@ -1114,7 +1099,7 @@ function bindShare(s){
     try{
       const dataAll = (await getDataRoot(true)).users;
       const wl = (dataAll[s.userId]?.wishlists||[]).find(x=>x.wishlistId===wlId);
-      if(!wl) { toast("Виш-лист не найден"); return; }
+      if(!wl){ toast("Виш-лист не найден"); return; }
       const shareId = uid("sh_");
       const snapshot = JSON.parse(JSON.stringify(wl));
       const sentRecord = { shareId, wishlistId:wlId, toUserId:toUser, comment, hide, showDone, sentAt:nowISO(), snapshot };
