@@ -102,6 +102,8 @@
   .page-head h2{margin:0;font-size:20px}
   .back-btn{flex:0 0 auto;width:auto;margin:0;padding:8px 12px;background:#e5e5ea;color:var(--text);
     font-size:18px;line-height:1}
+  .menu-item{display:block;width:100%;text-align:left;background:#fff;color:var(--text);
+    border:1px solid var(--border);font-weight:500;padding:12px 14px;margin:6px 0}
 </style>
 </head>
 <body>
@@ -143,7 +145,6 @@ async function withBusy(btn, fn){
   finally{ btn.classList.remove("busy"); btn.disabled = false; }
 }
 
-// Чтение файла с устройства → dataURL (сжатие до maxSize, JPEG)
 function readImageFile(file, maxSize=512){
   return new Promise((resolve, reject)=>{
     if(!file){ reject(new Error("Файл не выбран")); return; }
@@ -172,14 +173,18 @@ function readImageFile(file, maxSize=512){
   });
 }
 
+// ===== КЭШ: только для чтения, TTL короткий; НИКОГДА не пишем из кэша обратно =====
 const CACHE = { users:null, data:null, ts:{} };
-const CACHE_TTL = 15000;
+const CACHE_TTL = 8000;
 function cacheValid(k){ return CACHE[k] && (Date.now() - (CACHE.ts[k]||0) < CACHE_TTL); }
+function invalidate(k){ CACHE[k]=null; CACHE.ts[k]=0; }
 
-async function apiGet(binId){
-  if(binId===BIN_USERS && cacheValid("users")) return CACHE.users;
-  if(binId===BIN_DATA  && cacheValid("data"))  return CACHE.data;
-  const r = await fetch(API+binId+"/latest", {headers:HDR});
+async function apiGet(binId, force=false){
+  if(!force){
+    if(binId===BIN_USERS && cacheValid("users")) return CACHE.users;
+    if(binId===BIN_DATA  && cacheValid("data"))  return CACHE.data;
+  }
+  const r = await fetch(API+binId+"/latest", {headers:HDR, cache:"no-store"});
   if(!r.ok) throw new Error("GET "+r.status);
   const j = await r.json();
   const rec = j.record || {};
@@ -194,8 +199,9 @@ async function apiPut(binId, data){
   if(binId===BIN_DATA){  CACHE.data=data;  CACHE.ts.data=Date.now(); }
   return r.json();
 }
+// Атомарная мутация: всегда читаем СВЕЖИЕ данные (force), потом пишем
 async function mutateBin(binId, fn){
-  const cur = await apiGet(binId);
+  const cur = await apiGet(binId, true);
   const clone = JSON.parse(JSON.stringify(cur || {}));
   const next = fn(clone) ?? clone;
   await apiPut(binId, next);
@@ -215,9 +221,9 @@ function normUser(u){
     profile: u.profile || { avatar:"", color:"", bio:"" }
   };
 }
-async function getDataRoot(){ return normData(await apiGet(BIN_DATA)); }
-async function getUserData(userId){
-  const root = await getDataRoot();
+async function getDataRoot(force=false){ return normData(await apiGet(BIN_DATA, force)); }
+async function getUserData(userId, force=false){
+  const root = await getDataRoot(force);
   return normUser(root.users[userId] || {});
 }
 
@@ -259,6 +265,7 @@ function statusBadge(st){
 const SESSION_KEY = "wl_session";
 function getSession(){ try{ return JSON.parse(localStorage.getItem(SESSION_KEY)||"null"); }catch{ return null; } }
 function setSession(s){ if(s) localStorage.setItem(SESSION_KEY, JSON.stringify(s)); else localStorage.removeItem(SESSION_KEY); }
+function logout(){ setSession(null); go("login"); }
 
 // ================== МОДАЛКИ ==================
 function openModal(html){ $("modalRoot").innerHTML = `<div class="modal"><div class="modal-inner">${html}</div></div>`; }
@@ -268,26 +275,29 @@ function closeModal(){ $("modalRoot").innerHTML = ""; }
 function headerHTML(s){
   return `
   <div class="hdr">
-    <div class="logo" id="hdrLogo">Wish<span>lists</span></div>
-    <div class="hdr-av" id="hdrAvatar" title="Профиль">
+    <div class="logo" id="hdrLogo" title="На главную">Wish<span>lists</span></div>
+    <div class="hdr-av" id="hdrAvatar" title="Выйти из аккаунта">
       <div id="hdrAvSlot"></div>
     </div>
   </div>`;
 }
 async function fillHeaderAvatar(s){
+  const slot = $("hdrAvSlot");
+  if(!slot) return;
+  slot.innerHTML = avatarHTML({ nickname:s.nickname, profile:{} }, "");
   try{
     const root = await getDataRoot();
     const d = normUser(root.users[s.userId]||{});
-    const slot = $("hdrAvSlot");
-    if(slot) slot.innerHTML = avatarHTML({ nickname:s.nickname, profile:d.profile }, "");
-  }catch(e){
-    const slot = $("hdrAvSlot");
-    if(slot) slot.innerHTML = avatarHTML({ nickname:s.nickname, profile:{} }, "");
-  }
+    const slot2 = $("hdrAvSlot");
+    if(slot2) slot2.innerHTML = avatarHTML({ nickname:s.nickname, profile:d.profile }, "");
+  }catch(e){}
 }
 function bindHeader(s){
   if($("hdrLogo")) $("hdrLogo").onclick = ()=>go("home");
-  if($("hdrAvatar")) $("hdrAvatar").onclick = ()=>go("profile");
+  if($("hdrAvatar")) $("hdrAvatar").onclick = ()=>{
+    if(!confirm("Выйти из аккаунта?")) return;
+    logout();
+  };
   fillHeaderAvatar(s);
 }
 
@@ -346,7 +356,7 @@ function bindLogin(){
     const nick = $("lNick").value.trim(), pass = $("lPass").value;
     if(!nick||!pass) return toast("Заполни ник и пароль");
     try{
-      const root = await apiGet(BIN_USERS);
+      const root = await apiGet(BIN_USERS, true);
       const users = root.users || [];
       const u = users.find(x=>x.nickname.toLowerCase()===nick.toLowerCase());
       if(!u || u.password!==pass) return toast("Неверный ник или пароль");
@@ -388,7 +398,7 @@ function viewHome(s){
   ${headerHTML(s)}
   <div class="row" style="margin-bottom:8px">
     <h1 style="margin:0">Привет, ${esc(s.nickname)}</h1>
-    <button class="small secondary" id="btnLogoutTop" style="width:auto">Выйти</button>
+    <button class="small secondary" id="btnProfile" style="width:auto">Профиль</button>
   </div>
   <div style="display:flex;gap:6px;margin:8px 0 12px;overflow-x:auto;padding-bottom:2px">
     <button class="small" id="tabMy" style="flex:0 0 auto">Мои</button>
@@ -414,10 +424,7 @@ function viewHome(s){
 }
 function bindHome(s){
   bindHeader(s);
-  $("btnLogoutTop").onclick = ()=>{
-    if(!confirm("Выйти из аккаунта?")) return;
-    setSession(null); go("login");
-  };
+  $("btnProfile").onclick = ()=>go("profile");
   $("tabMy").onclick = ()=>go("home");
   $("tabInbox").onclick = ()=>go("inbox",{tab:"received"});
   $("tabSent").onclick = ()=>go("inbox",{tab:"sent"});
@@ -447,26 +454,30 @@ function bindHome(s){
         });
         return obj;
       });
-      await mutateBin(BIN_INDEX, obj=>{
-        obj.wishlists = obj.wishlists || [];
-        obj.wishlists.push({ wishlistId:wlId, ownerUserId:s.userId, title, createdAt:nowISO(), updatedAt:nowISO() });
-        return obj;
-      });
+      try{
+        await mutateBin(BIN_INDEX, obj=>{
+          obj.wishlists = obj.wishlists || [];
+          obj.wishlists.push({ wishlistId:wlId, ownerUserId:s.userId, title, createdAt:nowISO(), updatedAt:nowISO() });
+          return obj;
+        });
+      }catch(e){ /* индекс не критичен */ }
       $("newTitle").value=""; $("newNote").value=""; $("newCoverFile").value="";
       newCoverData = "";
       $("newCoverPrev").innerHTML = "";
       $("createWrap").classList.add("hidden"); $("btnShowCreate").classList.remove("hidden");
-      loadMyLists(s);
+      loadMyLists(s, true);
     }catch(e){ toast("Ошибка: "+e.message); }
   });
   loadMyLists(s);
 }
-async function loadMyLists(s){
+async function loadMyLists(s, force=false){
+  const wrap = $("listsWrap");
+  if(!wrap) return;
+  if(!wrap.dataset.loaded) wrap.innerHTML = '<div class="muted">Загрузка…</div>';
   try{
-    const data = await getUserData(s.userId);
-    const wrap = $("listsWrap");
-    if(!wrap) return;
-    const lists = data.wishlists.filter(l=>!l.deleted);
+    const data = await getUserData(s.userId, force);
+    if(!$("listsWrap")) return;
+    const lists = (data.wishlists||[]).filter(l=>!l.deleted);
     if(!lists.length){ wrap.innerHTML = '<div class="empty">Пока нет виш-листов</div>'; return; }
     lists.sort((a,b)=> (b.pinned?1:0)-(a.pinned?1:0) || (b.createdAt||"").localeCompare(a.createdAt||""));
     wrap.innerHTML = lists.map(l=>`
@@ -487,17 +498,18 @@ async function loadMyLists(s){
           <button class="small danger" data-del="${l.wishlistId}">Удалить</button>
         </div>
       </div>`).join("");
+    wrap.dataset.loaded = "1";
     wrap.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>go("wishlist",{id:b.dataset.open}));
     wrap.querySelectorAll("[data-editwl]").forEach(b=>b.onclick=()=>{
       const l = lists.find(x=>x.wishlistId===b.dataset.editwl);
-      if(l) openEditWishlist(s, l.wishlistId, l, ()=>loadMyLists(s));
+      if(l) openEditWishlist(s, l.wishlistId, l, ()=>loadMyLists(s, true));
     });
     wrap.querySelectorAll("[data-pin]").forEach(b=>b.onclick=()=> withBusy(b, async()=>{
       await mutateBin(BIN_DATA, obj=>{ normData(obj);
         const u = obj.users[s.userId]; if(!u) return obj;
         const l=u.wishlists.find(x=>x.wishlistId===b.dataset.pin);
         if(l) l.pinned=!l.pinned; return obj; });
-      loadMyLists(s);
+      loadMyLists(s, true);
     }));
     wrap.querySelectorAll("[data-share]").forEach(b=>b.onclick=()=>go("share",{id:b.dataset.share}));
     wrap.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=> withBusy(b, async()=>{
@@ -506,7 +518,7 @@ async function loadMyLists(s){
         const u = obj.users[s.userId]; if(!u) return obj;
         const l=u.wishlists.find(x=>x.wishlistId===b.dataset.del);
         if(l) l.deleted=true; return obj; });
-      loadMyLists(s);
+      loadMyLists(s, true);
     }));
   }catch(e){ if($("listsWrap")) $("listsWrap").innerHTML = '<div class="muted">Ошибка: '+esc(e.message)+'</div>'; }
 }
@@ -517,7 +529,6 @@ function viewProfile(s){
   ${headerHTML(s)}
   <div class="row" style="margin-bottom:8px">
     <button class="small secondary" id="btnBack" style="width:auto" title="Назад">←</button>
-    <button class="small secondary" id="btnLogout" style="width:auto">Выйти</button>
   </div>
   <h1>Профиль</h1>
   <div class="card">
@@ -546,13 +557,12 @@ function viewProfile(s){
 async function bindProfile(s){
   bindHeader(s);
   $("btnBack").onclick = ()=>go("home");
-  $("btnLogout").onclick = ()=>{ setSession(null); go("login"); };
   let d = normUser({});
   let newAvatarData = null;
   try{
-    const users = (await apiGet(BIN_USERS)).users || [];
+    const users = (await apiGet(BIN_USERS, true)).users || [];
     const me = users.find(u=>u.userId===s.userId);
-    const root = await getDataRoot();
+    const root = await getDataRoot(true);
     d = normUser(root.users[s.userId]||{});
     const userForAvatar = { nickname: me?.nickname || s.nickname, profile: d.profile };
     $("avPreview").innerHTML = avatarHTML(userForAvatar, "lg");
@@ -617,7 +627,7 @@ async function loadWishlist(s){
   const isOwn = ownerId === s.userId;
   const isAdminViewing = s.role === "admin" && !isOwn;
   try{
-    const root = await getDataRoot();
+    const root = await getDataRoot(true);
     const ownerData = normUser(root.users[ownerId] || {});
     const l = ownerData.wishlists.find(x=>x.wishlistId===id);
     const wrap = $("wlWrap");
@@ -956,9 +966,9 @@ function bindShare(s){
   let dataRootCache = null;
   (async ()=>{
     try{
-      const users = (await apiGet(BIN_USERS)).users || [];
+      const users = (await apiGet(BIN_USERS, true)).users || [];
       users.forEach(u=>{ if(u.userId!==s.userId) allUsers.push(u); });
-      dataRootCache = await getDataRoot();
+      dataRootCache = await getDataRoot(true);
     }catch(e){}
   })();
   function clearSelected(){
@@ -1019,7 +1029,7 @@ function bindShare(s){
     const showDone = $("showDone").checked;
     const wlId = state.params.id;
     try{
-      const dataAll = (await getDataRoot()).users;
+      const dataAll = (await getDataRoot(true)).users;
       const wl = (dataAll[s.userId]?.wishlists||[]).find(x=>x.wishlistId===wlId);
       if(!wl) return toast("Виш-лист не найден");
       const shareId = uid("sh_");
@@ -1039,7 +1049,7 @@ function bindShare(s){
   });
 }
 
-// ================== ИНБОКС (Отправленные / Полученные) ==================
+// ================== ИНБОКС ==================
 function viewInbox(s){
   const tab = state.params.tab || "received";
   const title = tab==="received" ? "Полученные" : "Отправленные";
@@ -1054,7 +1064,7 @@ function viewInbox(s){
 async function loadInbox(s){
   const tab = state.params.tab || "received";
   try{
-    const d = await getUserData(s.userId);
+    const d = await getUserData(s.userId, true);
     const wrap = $("inboxWrap");
     if(!wrap) return;
     const list = tab==="received" ? d.receivedShares : d.sentShares;
@@ -1065,7 +1075,7 @@ async function loadInbox(s){
       return;
     }
     list.sort((a,b)=>(b.sentAt||"").localeCompare(a.sentAt||""));
-    const dataRoot = await getDataRoot();
+    const dataRoot = await getDataRoot(true);
     wrap.innerHTML = list.map(sh=>{
       const snap = sh.snapshot || {};
       const items = (snap.items||[]).filter(i=> !i.deleted && (sh.showDone || i.status!=="bought"));
@@ -1081,7 +1091,7 @@ async function loadInbox(s){
              </div>
            </div>`
         : `<div class="item-title">${sh.hide?.title ? "«название скрыто»" : esc(snap.title||"")}</div>`;
-      return `<div class="card" data-share-card="${esc(sh.shareId)}">
+      return `<div class="card">
         ${tab==="received" ? `
           <div class="row" style="align-items:center;margin-bottom:6px">
             ${avatarHTML({ nickname:fromNick, profile:fromProfile }, "xs")}
@@ -1108,7 +1118,6 @@ async function loadInbox(s){
           </div>` : ''}
       </div>`;
     }).join("");
-    // Удаление отправленного: у отправителя из sentShares, у получателя из receivedShares + notifications
     wrap.querySelectorAll("[data-del-share]").forEach(b=>b.onclick=()=> withBusy(b, async()=>{
       const shareId = b.dataset.delShare;
       if(!confirm("Удалить отправленный виш-лист? Получатель больше не увидит его.")) return;
@@ -1150,8 +1159,8 @@ function viewAdmin(s){
 }
 async function loadAdmin(s){
   try{
-    const users = (await apiGet(BIN_USERS)).users || [];
-    const allData = (await getDataRoot()).users || {};
+    const users = (await apiGet(BIN_USERS, true)).users || [];
+    const allData = (await getDataRoot(true)).users || {};
     const wrap = $("adminWrap");
     if(!wrap) return;
     wrap.innerHTML = users.map(u=>{
@@ -1192,21 +1201,25 @@ function bindAdmin(s){
 
 // ================== СТАРТ ==================
 (async function init(){
+  // ВАЖНО: никаких mutateBin(BIN_DATA,...) на старте — чтобы не затереть данные устаревшим кэшем.
   try{
-    await mutateBin(BIN_DATA, obj=>{ normData(obj); return obj; });
-    await mutateBin(BIN_USERS, obj=>{
-      obj.users = obj.users || [];
-      if(!obj.users.some(u=>u.role==="admin")){
-        obj.users.push({ userId:uid("u_"), nickname:"Антон", password:"31441537", role:"admin", createdAt:nowISO() });
-      }
-      return obj;
-    });
-  }catch(e){ console.warn("init:", e.message); }
+    const usersRoot = await apiGet(BIN_USERS, true);
+    const users = usersRoot.users || [];
+    if(!users.some(u=>u.role==="admin")){
+      await mutateBin(BIN_USERS, obj=>{
+        obj.users = obj.users || [];
+        if(!obj.users.some(u=>u.role==="admin")){
+          obj.users.push({ userId:uid("u_"), nickname:"Антон", password:"31441537", role:"admin", createdAt:nowISO() });
+        }
+        return obj;
+      });
+    }
+  }catch(e){ console.warn("init users:", e.message); }
 
   const s = getSession();
   if(s){
     try{
-      const users = (await apiGet(BIN_USERS)).users || [];
+      const users = (await apiGet(BIN_USERS, true)).users || [];
       const u = users.find(x=>x.userId===s.userId);
       if(u){ setSession({ userId:u.userId, nickname:u.nickname, role:u.role }); state.page="home"; }
       else { setSession(null); state.page="login"; }
