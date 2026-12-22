@@ -107,6 +107,7 @@
   .type-toggle{display:flex;gap:6px;margin:6px 0}
   .type-toggle button{flex:1;background:#e5e5ea;color:var(--text);font-weight:500;margin:0}
   .type-toggle button.active{background:var(--accent);color:#fff}
+  .form-error{color:var(--danger);font-size:13px;margin:6px 0 0;min-height:1em}
 </style>
 </head>
 <body>
@@ -145,6 +146,12 @@ async function withBusy(btn, fn){
     const s=document.createElement("span"); s.className="spin"; btn.prepend(s);
   }
   try{ return await fn(); }
+  catch(e){
+    // показываем ошибку пользователю, не даём упасть молча
+    console.error(e);
+    if(e && e.message) toast(e.message);
+    throw e;
+  }
   finally{ btn.classList.remove("busy"); btn.disabled = false; }
 }
 
@@ -277,6 +284,11 @@ function logout(){ setSession(null); go("login"); }
 // ================== МОДАЛКИ ==================
 function openModal(html){ $("modalRoot").innerHTML = `<div class="modal"><div class="modal-inner">${html}</div></div>`; }
 function closeModal(){ $("modalRoot").innerHTML = ""; }
+function modalError(msg){
+  const el = $("modalError");
+  if(el) el.textContent = msg || "";
+  else if(msg) toast(msg);
+}
 
 // ================== ХЕДЕР ==================
 function headerHTML(s){
@@ -361,12 +373,12 @@ function bindLogin(){
 
   $("btnLogin").onclick = ()=> withBusy($("btnLogin"), async ()=>{
     const nick = $("lNick").value.trim(), pass = $("lPass").value;
-    if(!nick||!pass) return toast("Заполни ник и пароль");
+    if(!nick||!pass) { toast("Заполни ник и пароль"); return; }
     try{
       const root = await apiGet(BIN_USERS, true);
       const users = root.users || [];
       const u = users.find(x=>x.nickname.toLowerCase()===nick.toLowerCase());
-      if(!u || u.password!==pass) return toast("Неверный ник или пароль");
+      if(!u || u.password!==pass) { toast("Неверный ник или пароль"); return; }
       setSession({userId:u.userId, nickname:u.nickname, role:u.role});
       go("home");
     }catch(e){ toast("Ошибка сети: "+e.message); }
@@ -374,9 +386,9 @@ function bindLogin(){
 
   $("btnReg").onclick = ()=> withBusy($("btnReg"), async ()=>{
     const nick = $("rNick").value.trim(), p1=$("rPass").value, p2=$("rPass2").value;
-    if(!nick||!p1) return toast("Заполни поля");
-    if(p1!==p2) return toast("Пароли не совпадают");
-    if(!/^[A-Za-zА-Яа-яЁё0-9_\- ]{2,30}$/.test(nick)) return toast("Ник: 2–30 символов");
+    if(!nick||!p1) { toast("Заполни поля"); return; }
+    if(p1!==p2) { toast("Пароли не совпадают"); return; }
+    if(!/^[A-Za-zА-Яа-яЁё0-9_\- ]{2,30}$/.test(nick)) { toast("Ник: 2–30 символов"); return; }
     try{
       let createdUser = null;
       await mutateBin(BIN_USERS, obj=>{
@@ -449,7 +461,7 @@ function bindHome(s){
   };
   $("btnCreate").onclick = ()=> withBusy($("btnCreate"), async ()=>{
     const title=$("newTitle").value.trim(), note=$("newNote").value.trim();
-    if(!title) return toast("Введи заголовок");
+    if(!title) { toast("Введи заголовок"); return; }
     const wlId = uid("wl_");
     try{
       await mutateBin(BIN_DATA, obj=>{
@@ -591,7 +603,7 @@ async function bindProfile(s){
     const newNick = $("pNick").value.trim();
     const newPass = $("pPass").value;
     const newBio = $("pBio").value.trim();
-    if(!newNick) return toast("Ник не может быть пустым");
+    if(!newNick) { toast("Ник не может быть пустым"); return; }
     try{
       await mutateBin(BIN_USERS, obj=>{
         obj.users = obj.users || [];
@@ -772,7 +784,7 @@ async function loadWishlist(s){
     $("btnAddItem").onclick = ()=> withBusy($("btnAddItem"), async ()=>{
       const type = addType;
       const title = $("itemTitle").value.trim();
-      if(!title) return toast("Введи наименование");
+      if(!title) { toast("Введи наименование"); return; }
       let link = "", category = "", img = "";
       if(type === "item"){
         link = $("itemLink").value.trim();
@@ -814,7 +826,7 @@ async function loadWishlist(s){
     wrap.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{
       const wl = (ownerData.wishlists||[]).find(x=>x.wishlistId===id);
       const it = wl?.items.find(x=>x.itemId===b.dataset.edit);
-      if(!it) return toast("Позиция не найдена");
+      if(!it) { toast("Позиция не найдена"); return; }
       openEditItem(s, id, it);
     });
     wrap.querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=> withBusy(b, async()=>{
@@ -829,6 +841,8 @@ async function loadWishlist(s){
     }));
   }catch(e){ if($("wlWrap")) $("wlWrap").innerHTML='<div class="muted">Ошибка: '+esc(e.message)+'</div>'; }
 }
+
+// ===== Модалка редактирования виш-листа: при успехе закрывается, при ошибке — остаётся и показывает ошибку =====
 function openEditWishlist(s, wlId, wl, after){
   openModal(`
     <h2>Изменить виш-лист</h2>
@@ -841,44 +855,56 @@ function openEditWishlist(s, wlId, wl, after){
       <div class="muted" style="flex:1">Превью авы вишлиста</div>
     </div>
     <div class="muted" style="margin-top:8px">Содержимое (позиции) не изменяется.</div>
+    <div class="form-error" id="modalError"></div>
     <div class="row">
       <button id="wSave">Сохранить</button>
       <button id="wCancel" class="secondary">Отмена</button>
     </div>`);
   let newCoverData = wl.cover || "";
   const upd = ()=>{ $("wCoverPrev").innerHTML = wlAvatarHTML({ cover:newCoverData, title:$("wTitle").value.trim()||"?" }, "lg"); };
-  $("wTitle").oninput = upd; upd();
+  $("wTitle").oninput = ()=>{ modalError(""); upd(); };
+  upd();
   $("wCoverFile").onchange = async (e)=>{
     try{
       newCoverData = await readImageFile(e.target.files[0], 512);
+      modalError("");
       upd();
-    }catch(err){ toast(err.message); }
+    }catch(err){ modalError(err.message); toast(err.message); }
   };
   $("wCancel").onclick = closeModal;
   $("wSave").onclick = ()=> withBusy($("wSave"), async ()=>{
+    modalError("");
     const title = $("wTitle").value.trim();
-    if(!title) return toast("Введи название");
-    await mutateBin(BIN_DATA, obj=>{ normData(obj);
-      const wl2 = obj.users[s.userId]?.wishlists.find(x=>x.wishlistId===wlId);
-      if(wl2){
+    if(!title){ modalError("Введи название"); toast("Введи название"); return; }
+    try{
+      await mutateBin(BIN_DATA, obj=>{ normData(obj);
+        const wl2 = obj.users[s.userId]?.wishlists.find(x=>x.wishlistId===wlId);
+        if(!wl2) throw new Error("Виш-лист не найден");
         wl2.title = title;
         wl2.cover = newCoverData;
         wl2.updatedAt = nowISO();
-      }
-      return obj;
-    });
-    try{
-      await mutateBin(BIN_INDEX, obj=>{
-        obj.wishlists = obj.wishlists || [];
-        const idx = obj.wishlists.find(x=>x.wishlistId===wlId);
-        if(idx){ idx.title = title; idx.updatedAt = nowISO(); }
         return obj;
       });
-    }catch(e){}
-    closeModal();
-    if(typeof after === "function") after();
+      try{
+        await mutateBin(BIN_INDEX, obj=>{
+          obj.wishlists = obj.wishlists || [];
+          const idx = obj.wishlists.find(x=>x.wishlistId===wlId);
+          if(idx){ idx.title = title; idx.updatedAt = nowISO(); }
+          return obj;
+        });
+      }catch(e){ /* индекс не критичен */ }
+      closeModal();
+      toast("Сохранено");
+      if(typeof after === "function") after();
+    }catch(e){
+      modalError("Ошибка: " + (e?.message || "не удалось сохранить"));
+      toast("Ошибка: " + (e?.message || "не удалось сохранить"));
+      // окно остаётся открытым
+    }
   });
 }
+
+// ===== Модалка редактирования позиции: аналогично =====
 function openEditItem(s, wlId, item){
   const isWish = item.type === "wish";
   openModal(`
@@ -906,6 +932,7 @@ function openEditItem(s, wlId, item){
     <input id="eNote" value="${esc(item.note||"")}">
     <label class="muted">Комментарий</label>
     <textarea id="eComment" rows="2">${esc(item.comment||"")}</textarea>
+    <div class="form-error" id="modalError"></div>
     <div class="row">
       <button id="eSave">Сохранить</button>
       <button id="eCancel" class="secondary">Отмена</button>
@@ -921,19 +948,21 @@ function openEditItem(s, wlId, item){
     });
   };
   $("eTypeToggle").querySelectorAll("button").forEach(b=>{
-    b.onclick = ()=>{ eType = b.dataset.type; applyType(); };
+    b.onclick = ()=>{ eType = b.dataset.type; modalError(""); applyType(); };
   });
   applyType();
   $("eImageFile").onchange = async (e)=>{
     try{
       curImg = await readImageFile(e.target.files[0], 512);
+      modalError("");
       upd();
-    }catch(err){ toast(err.message); }
+    }catch(err){ modalError(err.message); toast(err.message); }
   };
   $("eCancel").onclick = closeModal;
   $("eSave").onclick = ()=> withBusy($("eSave"), async ()=>{
+    modalError("");
     const title = $("eTitle").value.trim();
-    if(!title) return toast("Введи наименование");
+    if(!title){ modalError("Введи наименование"); toast("Введи наименование"); return; }
     let category = "", link = "", img = "";
     if(eType === "item"){
       category = $("eCategory").value.trim();
@@ -941,10 +970,12 @@ function openEditItem(s, wlId, item){
       img = curImg;
       if(!img && link){ const wbi = wbImageFromLink(link); if(wbi) img = wbi; }
     }
-    await mutateBin(BIN_DATA, obj=>{ normData(obj);
-      const wl = obj.users[s.userId]?.wishlists.find(x=>x.wishlistId===wlId);
-      const it = wl?.items.find(x=>x.itemId===item.itemId);
-      if(it){
+    try{
+      await mutateBin(BIN_DATA, obj=>{ normData(obj);
+        const wl = obj.users[s.userId]?.wishlists.find(x=>x.wishlistId===wlId);
+        if(!wl) throw new Error("Виш-лист не найден");
+        const it = wl?.items.find(x=>x.itemId===item.itemId);
+        if(!it) throw new Error("Позиция не найдена");
         it.type = eType;
         it.title = title;
         it.category = category;
@@ -953,11 +984,15 @@ function openEditItem(s, wlId, item){
         it.note = $("eNote").value.trim();
         it.comment = $("eComment").value.trim();
         wl.updatedAt = nowISO();
-      }
-      return obj;
-    });
-    closeModal();
-    loadWishlist(s);
+        return obj;
+      });
+      closeModal();
+      toast("Сохранено");
+      loadWishlist(s);
+    }catch(e){
+      modalError("Ошибка: " + (e?.message || "не удалось сохранить"));
+      toast("Ошибка: " + (e?.message || "не удалось сохранить"));
+    }
   });
 }
 function bindWishlist(s){
@@ -1070,7 +1105,7 @@ function bindShare(s){
       const match = allUsers.find(u=>u.userId===raw || u.nickname.toLowerCase()===raw.toLowerCase());
       if(match) toUser = match.userId;
     }
-    if(!toUser) return toast("Выбери получателя");
+    if(!toUser) { toast("Выбери получателя"); return; }
     const comment = $("comment").value.trim();
     const hide = { title:$("hideTitle").checked, note:$("hideNote").checked,
       category:$("hideCategory").checked, articles:$("hideArticles").checked };
@@ -1079,7 +1114,7 @@ function bindShare(s){
     try{
       const dataAll = (await getDataRoot(true)).users;
       const wl = (dataAll[s.userId]?.wishlists||[]).find(x=>x.wishlistId===wlId);
-      if(!wl) return toast("Виш-лист не найден");
+      if(!wl) { toast("Виш-лист не найден"); return; }
       const shareId = uid("sh_");
       const snapshot = JSON.parse(JSON.stringify(wl));
       const sentRecord = { shareId, wishlistId:wlId, toUserId:toUser, comment, hide, showDone, sentAt:nowISO(), snapshot };
