@@ -69,6 +69,7 @@
     display:flex;align-items:center;justify-content:center;color:#b0b0b5;font-size:20px;overflow:hidden}
   .wl-avatar img{width:100%;height:100%;object-fit:cover}
   .wl-avatar.lg{width:80px;height:80px;flex:0 0 80px;font-size:30px}
+  .wl-avatar.xs{width:34px;height:34px;flex:0 0 34px;font-size:14px}
   .tabs{display:flex;gap:6px;margin:8px 0 12px;overflow-x:auto;padding-bottom:2px}
   .tabs button{flex:0 0 auto;width:auto;padding:8px 14px;background:#e5e5ea;color:var(--text);font-weight:500}
   .tabs button.active{background:var(--accent);color:#fff}
@@ -321,6 +322,7 @@ function viewHome(s){
   <div class="row" style="margin-bottom:8px">
     <h1 style="margin:0">Привет, ${esc(s.nickname)}</h1>
     <button class="small secondary" id="btnProfile" style="width:auto">Профиль</button>
+    <button class="small secondary" id="btnLogoutTop" style="width:auto">Выйти</button>
   </div>
   <div class="tabs">
     <button class="active" id="tabMy">Мои</button>
@@ -371,12 +373,17 @@ async function loadMyLists(s){
         </div>
         <div class="row" style="margin-top:8px">
           <button class="small" data-open="${l.wishlistId}">Открыть</button>
+          <button class="small secondary" data-editwl="${l.wishlistId}">✎ Изменить</button>
           <button class="small secondary" data-pin="${l.wishlistId}">${l.pinned?'Открепить':'Закрепить'}</button>
           <button class="small secondary" data-share="${l.wishlistId}">Поделиться</button>
           <button class="small danger" data-del="${l.wishlistId}">Удалить</button>
         </div>
       </div>`).join("");
     wrap.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>go("wishlist",{id:b.dataset.open}));
+    wrap.querySelectorAll("[data-editwl]").forEach(b=>b.onclick=()=>{
+      const l = lists.find(x=>x.wishlistId===b.dataset.editwl);
+      if(l) openEditWishlist(s, l.wishlistId, l, loadMyLists);
+    });
     wrap.querySelectorAll("[data-pin]").forEach(b=>b.onclick=()=> withBusy(b, async()=>{
       await mutateBin(BIN_DATA, obj=>{ normData(obj);
         const u = obj.users[s.userId]; if(!u) return obj;
@@ -397,6 +404,10 @@ async function loadMyLists(s){
 }
 function bindHome(s){
   $("btnProfile").onclick = ()=>go("profile");
+  $("btnLogoutTop").onclick = ()=>{
+    if(!confirm("Выйти из аккаунта?")) return;
+    setSession(null); go("login");
+  };
   $("tabInbox").onclick = ()=>go("inbox",{tab:"received"});
   $("tabSent").onclick = ()=>go("inbox",{tab:"sent"});
   if(s.role==="admin" && $("tabAdmin")) $("tabAdmin").onclick = ()=>go("admin");
@@ -589,8 +600,10 @@ async function loadWishlist(s){
             <div class="muted">ID: ${esc(l.wishlistId)} • изменён ${fmtDate(l.updatedAt)}</div>
           </div>
         </div>
-        <button class="small secondary" id="btnShareHere" style="margin-top:8px">Поделиться</button>
-        <button class="small secondary" id="btnEditCover" style="margin-top:8px">Изменить обложку</button>
+        <div class="row" style="margin-top:8px">
+          <button class="small secondary" id="btnEditWlHere">✎ Изменить</button>
+          <button class="small secondary" id="btnShareHere">Поделиться</button>
+        </div>
       </div>
       <button id="btnShowAdd" class="secondary">+ Добавить позицию</button>
       <div id="addWrap" class="hidden card">
@@ -647,7 +660,7 @@ async function loadWishlist(s){
       </div>`;
     $("btnBack").onclick = ()=>go("home");
     $("btnShareHere").onclick = ()=>go("share",{id});
-    $("btnEditCover").onclick = ()=> openEditCover(s, id, l);
+    $("btnEditWlHere").onclick = ()=> openEditWishlist(s, id, l, ()=>loadWishlist(s));
     $("btnShowAdd").onclick = ()=>{ $("addWrap").classList.remove("hidden"); $("btnShowAdd").classList.add("hidden"); };
     $("btnCancelAdd").onclick = ()=>{ $("addWrap").classList.add("hidden"); $("btnShowAdd").classList.remove("hidden"); };
     $("itemType").onchange = ()=>{
@@ -715,31 +728,53 @@ async function loadWishlist(s){
     }));
   }catch(e){ if($("wlWrap")) $("wlWrap").innerHTML='<div class="muted">Ошибка: '+esc(e.message)+'</div>'; }
 }
-function openEditCover(s, wlId, wl){
+// Редактирование только названия и авы вишлиста (содержимое не трогаем)
+function openEditWishlist(s, wlId, wl, after){
   openModal(`
-    <h2>Обложка виш-листа</h2>
-    <label class="muted">Ссылка на картинку</label>
-    <input id="cCover" value="${esc(wl.cover||"")}" placeholder="https://...">
+    <h2>Изменить виш-лист</h2>
+    <label class="muted req">Название</label>
+    <input id="wTitle" value="${esc(wl.title||"")}">
+    <label class="muted">Обложка (ссылка)</label>
+    <input id="wCover" value="${esc(wl.cover||"")}" placeholder="https://...">
     <div class="row" style="margin-top:6px">
-      <div id="cCoverPrev"></div>
-      <div class="muted" style="flex:1">Превью обложки</div>
+      <div id="wCoverPrev"></div>
+      <div class="muted" style="flex:1">Превью авы вишлиста</div>
     </div>
+    <div class="muted" style="margin-top:8px">Содержимое (позиции) не изменяется.</div>
     <div class="row">
-      <button id="cSave">Сохранить</button>
-      <button id="cCancel" class="secondary">Отмена</button>
+      <button id="wSave">Сохранить</button>
+      <button id="wCancel" class="secondary">Отмена</button>
     </div>`);
-  const upd = ()=>{ $("cCoverPrev").innerHTML = wlAvatarHTML({ cover:$("cCover").value.trim(), title:wl.title }, "lg"); };
-  $("cCover").oninput = upd; upd();
-  $("cCancel").onclick = closeModal;
-  $("cSave").onclick = ()=> withBusy($("cSave"), async ()=>{
-    const cover = $("cCover").value.trim();
+  const upd = ()=>{
+    $("wCoverPrev").innerHTML = wlAvatarHTML({ cover:$("wCover").value.trim(), title:$("wTitle").value.trim() || "?" }, "lg");
+  };
+  $("wTitle").oninput = upd; $("wCover").oninput = upd; upd();
+  $("wCancel").onclick = closeModal;
+  $("wSave").onclick = ()=> withBusy($("wSave"), async ()=>{
+    const title = $("wTitle").value.trim();
+    const cover = $("wCover").value.trim();
+    if(!title) return toast("Введи название");
     await mutateBin(BIN_DATA, obj=>{ normData(obj);
       const wl2 = obj.users[s.userId]?.wishlists.find(x=>x.wishlistId===wlId);
-      if(wl2){ wl2.cover = cover; wl2.updatedAt = nowISO(); }
+      if(wl2){
+        wl2.title = title;
+        wl2.cover = cover;
+        wl2.updatedAt = nowISO();
+        // items НЕ трогаем
+      }
       return obj;
     });
+    // синхронизируем индекс (только title)
+    try{
+      await mutateBin(BIN_INDEX, obj=>{
+        obj.wishlists = obj.wishlists || [];
+        const idx = obj.wishlists.find(x=>x.wishlistId===wlId);
+        if(idx){ idx.title = title; idx.updatedAt = nowISO(); }
+        return obj;
+      });
+    }catch(e){}
     closeModal();
-    loadWishlist(s);
+    if(typeof after === "function") after();
   });
 }
 function openEditItem(s, wlId, item){
@@ -950,7 +985,6 @@ async function loadInbox(s){
     const list = tab==="received" ? d.receivedShares : d.sentShares;
     if(!list.length){ wrap.innerHTML = '<div class="muted">Пусто</div>'; return; }
     list.sort((a,b)=>(b.sentAt||"").localeCompare(a.sentAt||""));
-    // подтянем профили отправителей
     const dataRoot = await getDataRoot();
     wrap.innerHTML = list.map(sh=>{
       const snap = sh.snapshot || {};
