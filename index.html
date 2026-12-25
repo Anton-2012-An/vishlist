@@ -108,6 +108,7 @@
   .type-toggle button{flex:1;background:#e5e5ea;color:var(--text);font-weight:500;margin:0}
   .type-toggle button.active{background:var(--accent);color:#fff}
   .form-error{color:var(--danger);font-size:13px;margin:6px 0 0;min-height:1em}
+  .banner{background:#ffe0b3;color:#8a4b00;padding:10px 12px;border-radius:10px;font-size:13px;margin-bottom:10px}
 </style>
 </head>
 <body>
@@ -116,38 +117,75 @@
 <div id="modalRoot"></div>
 
 <script>
-// ================== НАСТРОЙКИ ==================
-const BIN_USERS   = "6b0dcb0c9ae09061bb8cc1fc";
-const BIN_DATA    = "6b0dcb549ae09061bb8cc2db";
-const BIN_INDEX   = "6b0dcb8f75de94618d387243";
-const MASTER_KEY  = "$2a$10$/lKNp2cCj9lOUJxhWQ0uI./vRHpINQt.MWizWPJOnRinj62u0JIgO";
-const API = "https://api.jsonbin.io/v3/b/";
-const HDR = {
-  "Content-Type":"application/json",
-  "X-Master-Key": MASTER_KEY,
-  "X-Bin-Versioning": "false"
+// =====================================================================
+//  КОНФИГ  —  ЗАМЕНИТЕ ЗНАЧЕНИЯ НА СВОИ
+// =====================================================================
+const CONFIG = {
+  // ID бинов из консоли JSONBin
+  BIN_USERS: "6b0dcb0c9ae09061bb8cc1fc",
+  BIN_DATA:  "6b0dcb549ae09061bb8cc2db",
+  BIN_INDEX: "6b0dcb8f75de94618d387243",
+
+  // ВАЖНО: MASTER_KEY виден любому, кто откроет страницу.
+  // Для продакшена используйте Access Key с правами Read/Update.
+  MASTER_KEY: "ВСТАВЬТЕ_СЮДА_ВАШ_MASTER_KEY",
+
+  API: "https://api.jsonbin.io/v3/b/",
+  CACHE_TTL: 8000
 };
 
-// ================== УТИЛИТЫ ==================
+// =====================================================================
+//  УТИЛИТЫ
+// =====================================================================
 const $ = id => document.getElementById(id);
 const uid = (p="") => p + Math.random().toString(36).slice(2,10) + Date.now().toString(36).slice(-4);
-function toast(msg){ const t=$("toast"); t.textContent=msg; t.classList.add("show");
-  clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove("show"),1800); }
-function esc(s){ return String(s??"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
-function nowISO(){ return new Date().toISOString(); }
-function fmtDate(iso){ if(!iso) return "—"; const d=new Date(iso);
-  return d.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",year:"2-digit",hour:"2-digit",minute:"2-digit"}); }
+const nowISO = () => new Date().toISOString();
+
+function toast(msg){
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(t._t);
+  t._t = setTimeout(()=>t.classList.remove("show"), 2200);
+}
+function esc(s){
+  return String(s ?? "").replace(/[&<>"']/g, c => (
+    {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]
+  ));
+}
+function fmtDate(iso){
+  if(!iso) return "—";
+  const d = new Date(iso);
+  return d.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",year:"2-digit",hour:"2-digit",minute:"2-digit"});
+}
+function normUrl(u){
+  u = String(u||"").trim();
+  if(!u) return "";
+  if(/^data:/i.test(u)) return u.replace(/\s+/g,"");
+  if(!/^https?:\/\//i.test(u)) u = "https://" + u.replace(/^\/+/,"");
+  return u;
+}
 
 async function withBusy(btn, fn){
   if(!btn) return fn();
   if(btn.classList.contains("busy")) return;
-  btn.classList.add("busy"); btn.disabled = true;
+  btn.classList.add("busy");
+  btn.disabled = true;
   if(!btn.querySelector(".spin")){
-    const s=document.createElement("span"); s.className="spin"; btn.prepend(s);
+    const s = document.createElement("span");
+    s.className = "spin";
+    btn.prepend(s);
   }
-  try{ return await fn(); }
-  catch(e){ console.error(e); if(e && e.message) toast(e.message); throw e; }
-  finally{ btn.classList.remove("busy"); btn.disabled = false; }
+  try{
+    return await fn();
+  }catch(e){
+    console.error(e);
+    if(e && e.message) toast(e.message);
+    throw e;
+  }finally{
+    btn.classList.remove("busy");
+    btn.disabled = false;
+  }
 }
 
 function readImageFile(file, maxSize=512){
@@ -155,22 +193,23 @@ function readImageFile(file, maxSize=512){
     if(!file){ reject(new Error("Файл не выбран")); return; }
     if(!/^image\//.test(file.type)){ reject(new Error("Это не изображение")); return; }
     const reader = new FileReader();
-    reader.onerror = ()=> reject(new Error("Ошибка чтения файла"));
+    reader.onerror = () => reject(new Error("Ошибка чтения файла"));
     reader.onload = ()=>{
       const img = new Image();
-      img.onerror = ()=> reject(new Error("Битая картинка"));
+      img.onerror = () => reject(new Error("Битая картинка"));
       img.onload = ()=>{
         let w = img.width, h = img.height;
         const scale = Math.min(1, maxSize/Math.max(w,h));
-        w = Math.round(w*scale); h = Math.round(h*scale);
+        w = Math.round(w*scale);
+        h = Math.round(h*scale);
         const canvas = document.createElement("canvas");
         canvas.width = w; canvas.height = h;
         const ctx = canvas.getContext("2d");
-        ctx.drawImage(img, 0, 0, w, h);
+        ctx.drawImage(img,0,0,w,h);
         let out;
         try{ out = canvas.toDataURL("image/jpeg", 0.82); }
         catch(e){ out = reader.result; }
-        resolve(out);
+        resolve(String(out).replace(/\s+/g,""));
       };
       img.src = reader.result;
     };
@@ -178,30 +217,51 @@ function readImageFile(file, maxSize=512){
   });
 }
 
+// =====================================================================
+//  СЛОЙ ДОСТУПА К JSONBIN
+// =====================================================================
 const CACHE = { users:null, data:null, ts:{} };
-const CACHE_TTL = 8000;
-function cacheValid(k){ return CACHE[k] && (Date.now() - (CACHE.ts[k]||0) < CACHE_TTL); }
+function cacheValid(k){ return CACHE[k] && (Date.now() - (CACHE.ts[k]||0) < CONFIG.CACHE_TTL); }
+
+function apiHeaders(){
+  return {
+    "Content-Type": "application/json",
+    "X-Master-Key": CONFIG.MASTER_KEY,
+    "X-Bin-Versioning": "false"
+  };
+}
 
 async function apiGet(binId, force=false){
   if(!force){
-    if(binId===BIN_USERS && cacheValid("users")) return CACHE.users;
-    if(binId===BIN_DATA  && cacheValid("data"))  return CACHE.data;
+    if(binId === CONFIG.BIN_USERS && cacheValid("users")) return CACHE.users;
+    if(binId === CONFIG.BIN_DATA  && cacheValid("data"))  return CACHE.data;
   }
-  const r = await fetch(API+binId+"/latest", {headers:HDR, cache:"no-store"});
-  if(!r.ok) throw new Error("GET "+r.status);
+  const r = await fetch(CONFIG.API + binId + "/latest", {
+    method: "GET",
+    headers: apiHeaders(),
+    cache: "no-store"
+  });
+  if(r.status === 403) throw new Error("Нет доступа к данным (403). Проверьте MASTER_KEY и ID бина.");
+  if(!r.ok) throw new Error("GET " + r.status);
   const j = await r.json();
   const rec = j.record || {};
-  if(binId===BIN_USERS){ CACHE.users=rec; CACHE.ts.users=Date.now(); }
-  if(binId===BIN_DATA){  CACHE.data=rec;  CACHE.ts.data=Date.now(); }
+  if(binId === CONFIG.BIN_USERS){ CACHE.users = rec; CACHE.ts.users = Date.now(); }
+  if(binId === CONFIG.BIN_DATA){  CACHE.data = rec;  CACHE.ts.data = Date.now(); }
   return rec;
 }
 async function apiPut(binId, data){
-  const r = await fetch(API+binId, {method:"PUT", headers:HDR, body:JSON.stringify(data)});
-  if(!r.ok) throw new Error("PUT "+r.status);
-  if(binId===BIN_USERS){ CACHE.users=data; CACHE.ts.users=Date.now(); }
-  if(binId===BIN_DATA){  CACHE.data=data;  CACHE.ts.data=Date.now(); }
+  const r = await fetch(CONFIG.API + binId, {
+    method: "PUT",
+    headers: apiHeaders(),
+    body: JSON.stringify(data)
+  });
+  if(r.status === 403) throw new Error("Нет прав на запись (403). Проверьте MASTER_KEY.");
+  if(!r.ok) throw new Error("PUT " + r.status);
+  if(binId === CONFIG.BIN_USERS){ CACHE.users = data; CACHE.ts.users = Date.now(); }
+  if(binId === CONFIG.BIN_DATA){  CACHE.data = data;  CACHE.ts.data = Date.now(); }
   return r.json();
 }
+// Атомарная мутация: всегда читаем свежие данные, потом пишем.
 async function mutateBin(binId, fn){
   const cur = await apiGet(binId, true);
   const clone = JSON.parse(JSON.stringify(cur || {}));
@@ -209,6 +269,10 @@ async function mutateBin(binId, fn){
   await apiPut(binId, next);
   return next;
 }
+
+// =====================================================================
+//  НОРМАЛИЗАЦИЯ ДАННЫХ
+// =====================================================================
 function normData(obj){
   if(!obj.users || typeof obj.users !== "object" || Array.isArray(obj.users)) obj.users = {};
   return obj;
@@ -223,31 +287,38 @@ function normUser(u){
     profile: u.profile || { avatar:"", color:"", bio:"" }
   };
 }
-async function getDataRoot(force=false){ return normData(await apiGet(BIN_DATA, force)); }
+async function getDataRoot(force=false){ return normData(await apiGet(CONFIG.BIN_DATA, force)); }
 async function getUserData(userId, force=false){
   const root = await getDataRoot(force);
   return normUser(root.users[userId] || {});
 }
 
+// =====================================================================
+//  АВАТАРЫ / КАРТИНКИ
+// =====================================================================
 const AVATAR_COLORS = ["#ff3b30","#ff9500","#ffcc00","#34c759","#00c7be","#007aff","#5856d6","#af52de","#ff2d55","#a2845e"];
-function colorFor(str){ let h=0; for(let i=0;i<String(str).length;i++) h=(h*31+str.charCodeAt(i))>>>0; return AVATAR_COLORS[h%AVATAR_COLORS.length]; }
-function avatarHTML(user, size="") {
+function colorFor(str){
+  let h = 0;
+  for(let i=0;i<String(str).length;i++) h = (h*31 + str.charCodeAt(i)) >>> 0;
+  return AVATAR_COLORS[h % AVATAR_COLORS.length];
+}
+function avatarHTML(user, size=""){
   const nick = user.nickname || "?";
   const img = user.profile?.avatar;
   const color = user.profile?.color || colorFor(nick);
   const letter = esc(nick.trim()[0]?.toUpperCase() || "?");
-  if(img) return `<div class="avatar ${size}"><img src="${esc(img)}" alt=""></div>`;
+  if(img) return `<div class="avatar ${size}"><img src="${esc(normUrl(img))}" alt=""></div>`;
   return `<div class="avatar ${size}" style="background:${color}">${letter}</div>`;
 }
 function wlAvatarHTML(wl, size=""){
   const img = wl?.cover;
-  if(img) return `<div class="wl-avatar ${size}"><img src="${esc(img)}" alt=""></div>`;
+  if(img) return `<div class="wl-avatar ${size}"><img src="${esc(normUrl(img))}" alt=""></div>`;
   const letter = esc((wl?.title||"?").trim()[0]?.toUpperCase() || "?");
   return `<div class="wl-avatar ${size}" style="background:#e5e5ea;color:#8e8e93">${letter}</div>`;
 }
 function itemImgHTML(item){
-  if(item?.type==="wish"){ return `<div class="item-img wish">💫</div>`; }
-  if(item?.image) return `<div class="item-img"><img src="${esc(item.image)}" alt=""></div>`;
+  if(item?.type === "wish") return `<div class="item-img wish">💫</div>`;
+  if(item?.image) return `<div class="item-img"><img src="${esc(normUrl(item.image))}" alt=""></div>`;
   return `<div class="item-img">🖼</div>`;
 }
 function wbImageFromLink(link){
@@ -258,20 +329,24 @@ function wbImageFromLink(link){
   const vol = Math.floor(+a/100000), part = Math.floor(+a/1000);
   return `https://basket-${String((vol%10)+1).padStart(2,"0")}.wbbasket.ru/vol${vol}/part${part}/${a}/images/big/1.webp`;
 }
-function typeBadge(type){ return type==="wish" ? '<span class="badge wish">пожелание</span>' : ''; }
+function typeBadge(type){ return type === "wish" ? '<span class="badge wish">пожелание</span>' : ''; }
 function statusBadge(st){
-  if(st==="booked") return '<span class="badge warn">забронировано</span>';
-  if(st==="bought") return '<span class="badge ok">куплено</span>';
+  if(st === "booked") return '<span class="badge warn">забронировано</span>';
+  if(st === "bought") return '<span class="badge ok">куплено</span>';
   return '<span class="badge muted">хочу</span>';
 }
 
-// ================== СЕССИЯ ==================
+// =====================================================================
+//  СЕССИЯ
+// =====================================================================
 const SESSION_KEY = "wl_session";
 function getSession(){ try{ return JSON.parse(localStorage.getItem(SESSION_KEY)||"null"); }catch{ return null; } }
 function setSession(s){ if(s) localStorage.setItem(SESSION_KEY, JSON.stringify(s)); else localStorage.removeItem(SESSION_KEY); }
 function logout(){ setSession(null); go("login"); }
 
-// ================== МОДАЛКИ ==================
+// =====================================================================
+//  МОДАЛКИ
+// =====================================================================
 function openModal(html){ $("modalRoot").innerHTML = `<div class="modal"><div class="modal-inner">${html}</div></div>`; }
 function closeModal(){ $("modalRoot").innerHTML = ""; }
 function modalError(msg){
@@ -280,8 +355,10 @@ function modalError(msg){
   else if(msg) toast(msg);
 }
 
-// ================== ХЕДЕР ==================
-function headerHTML(s){
+// =====================================================================
+//  ХЕДЕР
+// =====================================================================
+function headerHTML(){
   return `
   <div class="hdr">
     <div class="logo" id="hdrLogo" title="На главную">Wish<span>lists</span></div>
@@ -296,38 +373,42 @@ async function fillHeaderAvatar(s){
   slot.innerHTML = avatarHTML({ nickname:s.nickname, profile:{} }, "");
   try{
     const root = await getDataRoot();
-    const d = normUser(root.users[s.userId]||{});
+    const d = normUser(root.users[s.userId] || {});
     const slot2 = $("hdrAvSlot");
     if(slot2) slot2.innerHTML = avatarHTML({ nickname:s.nickname, profile:d.profile }, "");
   }catch(e){}
 }
 function bindHeader(s){
-  if($("hdrLogo")) $("hdrLogo").onclick = ()=>go("home");
-  if($("hdrAvatar")) $("hdrAvatar").onclick = ()=>go("profile");
+  if($("hdrLogo"))   $("hdrLogo").onclick   = () => go("home");
+  if($("hdrAvatar")) $("hdrAvatar").onclick = () => go("profile");
   fillHeaderAvatar(s);
 }
 
-// ================== РОУТЕР ==================
+// =====================================================================
+//  РОУТЕР
+// =====================================================================
 let state = { page:"login", params:{} };
-function go(page, params={}){ state={page, params}; render(); window.scrollTo(0,0); }
+function go(page, params={}){ state = {page, params}; render(); window.scrollTo(0,0); }
 
 function render(){
   const app = $("app");
   const s = getSession();
-  if(!s){ state.page="login"; app.innerHTML = viewLogin(); bindLogin(); return; }
-  if(state.page==="login") state.page = "home";
+  if(!s){ state.page = "login"; app.innerHTML = viewLogin(); bindLogin(); return; }
+  if(state.page === "login") state.page = "home";
   switch(state.page){
-    case "home": app.innerHTML = viewHome(s); bindHome(s); break;
+    case "home":     app.innerHTML = viewHome(s);     bindHome(s);     break;
     case "wishlist": app.innerHTML = viewWishlist(s); bindWishlist(s); break;
-    case "share": app.innerHTML = viewShare(s); bindShare(s); break;
-    case "profile": app.innerHTML = viewProfile(s); bindProfile(s); break;
-    case "inbox": app.innerHTML = viewInbox(s); bindInbox(s); break;
-    case "admin": app.innerHTML = viewAdmin(s); bindAdmin(s); break;
-    default: state.page="home"; app.innerHTML = viewHome(s); bindHome(s);
+    case "share":    app.innerHTML = viewShare(s);    bindShare(s);    break;
+    case "profile":  app.innerHTML = viewProfile(s);  bindProfile(s);  break;
+    case "inbox":    app.innerHTML = viewInbox(s);    bindInbox(s);    break;
+    case "admin":    app.innerHTML = viewAdmin(s);    bindAdmin(s);    break;
+    default:         state.page = "home"; app.innerHTML = viewHome(s); bindHome(s);
   }
 }
 
-// ================== ВХОД / РЕГИСТРАЦИЯ ==================
+// =====================================================================
+//  ВХОД / РЕГИСТРАЦИЯ
+// =====================================================================
 function viewLogin(){
   return `
   <h1>Wishlists</h1>
@@ -353,40 +434,51 @@ function viewLogin(){
   </div>`;
 }
 function bindLogin(){
-  $("tabLogin").onclick = ()=>{ $("tabLogin").classList.add("active"); $("tabReg").classList.remove("active");
-    $("loginForm").classList.remove("hidden"); $("regForm").classList.add("hidden"); };
-  $("tabReg").onclick = ()=>{ $("tabReg").classList.add("active"); $("tabLogin").classList.remove("active");
-    $("regForm").classList.remove("hidden"); $("loginForm").classList.add("hidden"); };
+  $("tabLogin").onclick = () => {
+    $("tabLogin").classList.add("active");
+    $("tabReg").classList.remove("active");
+    $("loginForm").classList.remove("hidden");
+    $("regForm").classList.add("hidden");
+  };
+  $("tabReg").onclick = () => {
+    $("tabReg").classList.add("active");
+    $("tabLogin").classList.remove("active");
+    $("regForm").classList.remove("hidden");
+    $("loginForm").classList.add("hidden");
+  };
 
-  $("btnLogin").onclick = ()=> withBusy($("btnLogin"), async ()=>{
-    const nick = $("lNick").value.trim(), pass = $("lPass").value;
-    if(!nick||!pass){ toast("Заполни ник и пароль"); return; }
+  $("btnLogin").onclick = () => withBusy($("btnLogin"), async () => {
+    const nick = $("lNick").value.trim();
+    const pass = $("lPass").value;
+    if(!nick || !pass){ toast("Заполни ник и пароль"); return; }
     try{
-      const root = await apiGet(BIN_USERS, true);
+      const root = await apiGet(CONFIG.BIN_USERS, true);
       const users = root.users || [];
-      const u = users.find(x=>x.nickname.toLowerCase()===nick.toLowerCase());
-      if(!u || u.password!==pass){ toast("Неверный ник или пароль"); return; }
+      const u = users.find(x => x.nickname.toLowerCase() === nick.toLowerCase());
+      if(!u || u.password !== pass){ toast("Неверный ник или пароль"); return; }
       setSession({userId:u.userId, nickname:u.nickname, role:u.role});
       go("home");
-    }catch(e){ toast("Ошибка сети: "+e.message); }
+    }catch(e){ toast(e.message); }
   });
 
-  $("btnReg").onclick = ()=> withBusy($("btnReg"), async ()=>{
-    const nick = $("rNick").value.trim(), p1=$("rPass").value, p2=$("rPass2").value;
-    if(!nick||!p1){ toast("Заполни поля"); return; }
-    if(p1!==p2){ toast("Пароли не совпадают"); return; }
+  $("btnReg").onclick = () => withBusy($("btnReg"), async () => {
+    const nick = $("rNick").value.trim();
+    const p1 = $("rPass").value;
+    const p2 = $("rPass2").value;
+    if(!nick || !p1){ toast("Заполни поля"); return; }
+    if(p1 !== p2){ toast("Пароли не совпадают"); return; }
     if(!/^[A-Za-zА-Яа-яЁё0-9_\- ]{2,30}$/.test(nick)){ toast("Ник: 2–30 символов"); return; }
     try{
       let createdUser = null;
-      await mutateBin(BIN_USERS, obj=>{
+      await mutateBin(CONFIG.BIN_USERS, obj => {
         obj.users = obj.users || [];
-        if(obj.users.some(x=>x.nickname.toLowerCase()===nick.toLowerCase()))
+        if(obj.users.some(x => x.nickname.toLowerCase() === nick.toLowerCase()))
           throw new Error("Ник уже занят");
-        createdUser = { userId: uid("u_"), nickname:nick, password:p1, role:"user", createdAt: nowISO() };
+        createdUser = { userId: uid("u_"), nickname: nick, password: p1, role: "user", createdAt: nowISO() };
         obj.users.push(createdUser);
         return obj;
       });
-      await mutateBin(BIN_DATA, obj=>{
+      await mutateBin(CONFIG.BIN_DATA, obj => {
         normData(obj);
         obj.users[createdUser.userId] = normUser({});
         return obj;
@@ -394,14 +486,16 @@ function bindLogin(){
       setSession({userId:createdUser.userId, nickname:createdUser.nickname, role:createdUser.role});
       toast("Аккаунт создан");
       go("home");
-    }catch(e){ toast(e.message.includes("Ник")?e.message:"Ошибка: "+e.message); }
+    }catch(e){ toast(e.message); }
   });
 }
 
-// ================== ГЛАВНАЯ ==================
+// =====================================================================
+//  ГЛАВНАЯ
+// =====================================================================
 function viewHome(s){
   return `
-  ${headerHTML(s)}
+  ${headerHTML()}
   <div class="row" style="margin-bottom:8px">
     <h1 style="margin:0">Привет, ${esc(s.nickname)}</h1>
     <button class="small secondary" id="btnProfile" style="width:auto">Профиль</button>
@@ -410,7 +504,7 @@ function viewHome(s){
     <button class="small" id="tabMy" style="flex:0 0 auto">Мои</button>
     <button class="small secondary" id="tabInbox" style="flex:0 0 auto">Полученные</button>
     <button class="small secondary" id="tabSent" style="flex:0 0 auto">Отправленные</button>
-    ${s.role==="admin" ? '<button class="small secondary" id="tabAdmin" style="flex:0 0 auto">Админ</button>' : ''}
+    ${s.role === "admin" ? '<button class="small secondary" id="tabAdmin" style="flex:0 0 auto">Админ</button>' : ''}
   </div>
   <button id="btnShowCreate" class="secondary">+ Новый виш-лист</button>
   <div id="createWrap" class="hidden card">
@@ -430,15 +524,23 @@ function viewHome(s){
 }
 function bindHome(s){
   bindHeader(s);
-  $("btnProfile").onclick = ()=>go("profile");
-  $("tabMy").onclick = ()=>go("home");
-  $("tabInbox").onclick = ()=>go("inbox",{tab:"received"});
-  $("tabSent").onclick = ()=>go("inbox",{tab:"sent"});
-  if(s.role==="admin" && $("tabAdmin")) $("tabAdmin").onclick = ()=>go("admin");
-  $("btnShowCreate").onclick = ()=>{ $("createWrap").classList.remove("hidden"); $("btnShowCreate").classList.add("hidden"); };
-  $("btnCancelCreate").onclick = ()=>{ $("createWrap").classList.add("hidden"); $("btnShowCreate").classList.remove("hidden"); };
+  $("btnProfile").onclick = () => go("profile");
+  $("tabMy").onclick    = () => go("home");
+  $("tabInbox").onclick = () => go("inbox",{tab:"received"});
+  $("tabSent").onclick  = () => go("inbox",{tab:"sent"});
+  if(s.role === "admin" && $("tabAdmin")) $("tabAdmin").onclick = () => go("admin");
+
+  $("btnShowCreate").onclick = () => {
+    $("createWrap").classList.remove("hidden");
+    $("btnShowCreate").classList.add("hidden");
+  };
+  $("btnCancelCreate").onclick = () => {
+    $("createWrap").classList.add("hidden");
+    $("btnShowCreate").classList.remove("hidden");
+  };
+
   let newCoverData = "";
-  $("newCoverFile").onchange = async (e)=>{
+  $("newCoverFile").onchange = async (e) => {
     try{
       const f = e.target.files[0];
       newCoverData = await readImageFile(f, 512);
@@ -446,34 +548,39 @@ function bindHome(s){
         + `<div class="muted" style="margin-left:8px">Превью обложки</div>`;
     }catch(err){ toast(err.message); }
   };
-  $("btnCreate").onclick = ()=> withBusy($("btnCreate"), async ()=>{
-    const title=$("newTitle").value.trim(), note=$("newNote").value.trim();
+
+  $("btnCreate").onclick = () => withBusy($("btnCreate"), async () => {
+    const title = $("newTitle").value.trim();
+    const note  = $("newNote").value.trim();
     if(!title){ toast("Введи заголовок"); return; }
     const wlId = uid("wl_");
     try{
-      await mutateBin(BIN_DATA, obj=>{
+      await mutateBin(CONFIG.BIN_DATA, obj => {
         normData(obj);
         obj.users[s.userId] = normUser(obj.users[s.userId] || {});
         obj.users[s.userId].wishlists.push({
-          wishlistId:wlId, title, note, cover:newCoverData, pinned:false, deleted:false,
-          createdAt:nowISO(), updatedAt:nowISO(), lastViewedAt:null, items:[]
+          wishlistId: wlId, title, note, cover: newCoverData,
+          pinned: false, deleted: false,
+          createdAt: nowISO(), updatedAt: nowISO(), lastViewedAt: null, items: []
         });
         return obj;
       });
       try{
-        await mutateBin(BIN_INDEX, obj=>{
+        await mutateBin(CONFIG.BIN_INDEX, obj => {
           obj.wishlists = obj.wishlists || [];
-          obj.wishlists.push({ wishlistId:wlId, ownerUserId:s.userId, title, createdAt:nowISO(), updatedAt:nowISO() });
+          obj.wishlists.push({ wishlistId: wlId, ownerUserId: s.userId, title, createdAt: nowISO(), updatedAt: nowISO() });
           return obj;
         });
       }catch(e){}
-      $("newTitle").value=""; $("newNote").value=""; $("newCoverFile").value="";
+      $("newTitle").value = ""; $("newNote").value = ""; $("newCoverFile").value = "";
       newCoverData = "";
       $("newCoverPrev").innerHTML = "";
-      $("createWrap").classList.add("hidden"); $("btnShowCreate").classList.remove("hidden");
+      $("createWrap").classList.add("hidden");
+      $("btnShowCreate").classList.remove("hidden");
       loadMyLists(s, true);
-    }catch(e){ toast("Ошибка: "+e.message); }
+    }catch(e){ toast(e.message); }
   });
+
   loadMyLists(s);
 }
 async function loadMyLists(s, force=false){
@@ -483,17 +590,17 @@ async function loadMyLists(s, force=false){
   try{
     const data = await getUserData(s.userId, force);
     if(!$("listsWrap")) return;
-    const lists = (data.wishlists||[]).filter(l=>!l.deleted);
+    const lists = (data.wishlists || []).filter(l => !l.deleted);
     if(!lists.length){ wrap.innerHTML = '<div class="empty">Пока нет виш-листов</div>'; return; }
-    lists.sort((a,b)=> (b.pinned?1:0)-(a.pinned?1:0) || (b.createdAt||"").localeCompare(a.createdAt||""));
-    wrap.innerHTML = lists.map(l=>`
+    lists.sort((a,b) => (b.pinned?1:0)-(a.pinned?1:0) || (b.createdAt||"").localeCompare(a.createdAt||""));
+    wrap.innerHTML = lists.map(l => `
       <div class="card">
         <div class="row" style="align-items:flex-start">
           ${wlAvatarHTML(l,"lg")}
           <div style="flex:1;min-width:0">
             <div class="item-title">${l.pinned?'📌 ':''}${esc(l.title)}</div>
             <div class="item-meta">${esc(l.wishlistId)} • создан ${fmtDate(l.createdAt)}</div>
-            ${l.note?`<div class="item-meta">${esc(l.note)}</div>`:''}
+            ${l.note ? `<div class="item-meta">${esc(l.note)}</div>` : ''}
           </div>
         </div>
         <div class="row" style="margin-top:8px">
@@ -505,34 +612,45 @@ async function loadMyLists(s, force=false){
         </div>
       </div>`).join("");
     wrap.dataset.loaded = "1";
-    wrap.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>go("wishlist",{id:b.dataset.open}));
-    wrap.querySelectorAll("[data-editwl]").forEach(b=>b.onclick=()=>{
-      const l = lists.find(x=>x.wishlistId===b.dataset.editwl);
-      if(l) openEditWishlist(s, l.wishlistId, l, ()=>loadMyLists(s, true));
+
+    wrap.querySelectorAll("[data-open]").forEach(b => b.onclick = () => go("wishlist",{id:b.dataset.open}));
+    wrap.querySelectorAll("[data-editwl]").forEach(b => b.onclick = () => {
+      const l = lists.find(x => x.wishlistId === b.dataset.editwl);
+      if(l) openEditWishlist(s, l.wishlistId, l, () => loadMyLists(s, true));
     });
-    wrap.querySelectorAll("[data-pin]").forEach(b=>b.onclick=()=> withBusy(b, async()=>{
-      await mutateBin(BIN_DATA, obj=>{ normData(obj);
+    wrap.querySelectorAll("[data-pin]").forEach(b => b.onclick = () => withBusy(b, async () => {
+      await mutateBin(CONFIG.BIN_DATA, obj => {
+        normData(obj);
         const u = obj.users[s.userId]; if(!u) return obj;
-        const l=u.wishlists.find(x=>x.wishlistId===b.dataset.pin);
-        if(l) l.pinned=!l.pinned; return obj; });
+        const l = u.wishlists.find(x => x.wishlistId === b.dataset.pin);
+        if(l) l.pinned = !l.pinned;
+        return obj;
+      });
       loadMyLists(s, true);
     }));
-    wrap.querySelectorAll("[data-share]").forEach(b=>b.onclick=()=>go("share",{id:b.dataset.share}));
-    wrap.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=> withBusy(b, async()=>{
+    wrap.querySelectorAll("[data-share]").forEach(b => b.onclick = () => go("share",{id:b.dataset.share}));
+    wrap.querySelectorAll("[data-del]").forEach(b => b.onclick = () => withBusy(b, async () => {
       if(!confirm("Пометить виш-лист как удалённый? Данные сохранятся.")) return;
-      await mutateBin(BIN_DATA, obj=>{ normData(obj);
+      await mutateBin(CONFIG.BIN_DATA, obj => {
+        normData(obj);
         const u = obj.users[s.userId]; if(!u) return obj;
-        const l=u.wishlists.find(x=>x.wishlistId===b.dataset.del);
-        if(l) l.deleted=true; return obj; });
+        const l = u.wishlists.find(x => x.wishlistId === b.dataset.del);
+        if(l) l.deleted = true;
+        return obj;
+      });
       loadMyLists(s, true);
     }));
-  }catch(e){ if($("listsWrap")) $("listsWrap").innerHTML = '<div class="muted">Ошибка: '+esc(e.message)+'</div>'; }
+  }catch(e){
+    if($("listsWrap")) $("listsWrap").innerHTML = '<div class="muted">Ошибка: ' + esc(e.message) + '</div>';
+  }
 }
 
-// ================== ПРОФИЛЬ ==================
+// =====================================================================
+//  ПРОФИЛЬ
+// =====================================================================
 function viewProfile(s){
   return `
-  ${headerHTML(s)}
+  ${headerHTML()}
   <div class="row" style="margin-bottom:8px">
     <button class="small secondary" id="btnBack" style="width:auto" title="Назад">←</button>
     <button class="small secondary" id="btnLogout" style="width:auto">Выйти</button>
@@ -563,22 +681,26 @@ function viewProfile(s){
 }
 async function bindProfile(s){
   bindHeader(s);
-  $("btnBack").onclick = ()=>go("home");
-  $("btnLogout").onclick = ()=>{ setSession(null); go("login"); };
+  $("btnBack").onclick   = () => go("home");
+  $("btnLogout").onclick = () => logout();
+
   let d = normUser({});
   let newAvatarData = null;
+
   try{
-    const users = (await apiGet(BIN_USERS, true)).users || [];
-    const me = users.find(u=>u.userId===s.userId);
+    const users = (await apiGet(CONFIG.BIN_USERS, true)).users || [];
+    const me = users.find(u => u.userId === s.userId);
     const root = await getDataRoot(true);
-    d = normUser(root.users[s.userId]||{});
+    d = normUser(root.users[s.userId] || {});
     const userForAvatar = { nickname: me?.nickname || s.nickname, profile: d.profile };
     $("avPreview").innerHTML = avatarHTML(userForAvatar, "lg");
     $("pBio").value = d.profile.bio || "";
     $("bioPreview").textContent = d.profile.bio || "";
-    $("pAvatarPrev").innerHTML = avatarHTML(userForAvatar, "lg") + `<div class="muted" style="margin-left:8px">Текущий аватар</div>`;
+    $("pAvatarPrev").innerHTML = avatarHTML(userForAvatar, "lg")
+      + `<div class="muted" style="margin-left:8px">Текущий аватар</div>`;
   }catch(e){}
-  $("pAvatarFile").onchange = async (e)=>{
+
+  $("pAvatarFile").onchange = async (e) => {
     try{
       const f = e.target.files[0];
       newAvatarData = await readImageFile(f, 256);
@@ -588,25 +710,26 @@ async function bindProfile(s){
       $("avPreview").innerHTML = avatarHTML({ nickname:nick, profile:{ avatar:newAvatarData, color:colorFor(nick) } }, "lg");
     }catch(err){ toast(err.message); }
   };
-  $("btnSaveProfile").onclick = ()=> withBusy($("btnSaveProfile"), async ()=>{
+
+  $("btnSaveProfile").onclick = () => withBusy($("btnSaveProfile"), async () => {
     const newNick = $("pNick").value.trim();
     const newPass = $("pPass").value;
-    const newBio = $("pBio").value.trim();
+    const newBio  = $("pBio").value.trim();
     if(!newNick){ toast("Ник не может быть пустым"); return; }
     try{
-      await mutateBin(BIN_USERS, obj=>{
+      await mutateBin(CONFIG.BIN_USERS, obj => {
         obj.users = obj.users || [];
-        if(obj.users.some(u=>u.userId!==s.userId && u.nickname.toLowerCase()===newNick.toLowerCase()))
+        if(obj.users.some(u => u.userId !== s.userId && u.nickname.toLowerCase() === newNick.toLowerCase()))
           throw new Error("Ник уже занят");
-        const me = obj.users.find(u=>u.userId===s.userId);
+        const me = obj.users.find(u => u.userId === s.userId);
         if(!me) throw new Error("Пользователь не найден");
         me.nickname = newNick;
         if(newPass) me.password = newPass;
         return obj;
       });
-      await mutateBin(BIN_DATA, obj=>{
+      await mutateBin(CONFIG.BIN_DATA, obj => {
         normData(obj);
-        obj.users[s.userId] = normUser(obj.users[s.userId]||{});
+        obj.users[s.userId] = normUser(obj.users[s.userId] || {});
         if(newAvatarData !== null) obj.users[s.userId].profile.avatar = newAvatarData;
         obj.users[s.userId].profile.bio = newBio;
         if(!obj.users[s.userId].profile.color)
@@ -620,10 +743,12 @@ async function bindProfile(s){
   });
 }
 
-// ================== ВИШ-ЛИСТ ==================
-function viewWishlist(s){
+// =====================================================================
+//  ВИШ-ЛИСТ
+// =====================================================================
+function viewWishlist(){
   return `
-  ${headerHTML(s)}
+  ${headerHTML()}
   <div class="row" style="margin-bottom:8px">
     <button class="small secondary" id="btnBack" style="width:auto" title="Назад">←</button>
   </div>
@@ -638,10 +763,10 @@ function renderItemRow(i, opts={}){
       ${itemImgHTML(i)}
       <div style="flex:1;min-width:0">
         <div class="item-title">${title} ${typeBadge(i.type)} ${statusBadge(i.status)}</div>
-        ${!isWish && !hide.category && i.category?`<div class="item-meta">Категория: ${esc(i.category)}</div>`:''}
-        ${!isWish && !hide.articles && i.link?`<div class="item-meta">Ссылка: <a href="${esc(i.link)}" target="_blank" rel="noopener">${esc(i.link)}</a></div>`:''}
-        ${!hide.note && i.note?`<div class="item-meta">${esc(i.note)}</div>`:''}
-        ${i.comment?`<div class="item-meta">💬 ${esc(i.comment)}</div>`:''}
+        ${!isWish && !hide.category && i.category ? `<div class="item-meta">Категория: ${esc(i.category)}</div>` : ''}
+        ${!isWish && !hide.articles && i.link ? `<div class="item-meta">Ссылка: <a href="${esc(normUrl(i.link))}" target="_blank" rel="noopener">${esc(i.link)}</a></div>` : ''}
+        ${!hide.note && i.note ? `<div class="item-meta">${esc(i.note)}</div>` : ''}
+        ${i.comment ? `<div class="item-meta">💬 ${esc(i.comment)}</div>` : ''}
       </div>
       ${opts.actions || ''}
     </div>`;
@@ -654,10 +779,10 @@ async function loadWishlist(s){
   try{
     const root = await getDataRoot(true);
     const ownerData = normUser(root.users[ownerId] || {});
-    const l = ownerData.wishlists.find(x=>x.wishlistId===id);
+    const l = ownerData.wishlists.find(x => x.wishlistId === id);
     const wrap = $("wlWrap");
-    if(!l){ wrap.innerHTML='<div class="empty">Не найдено</div>'; return; }
-    const items = (l.items||[]).filter(i=>!i.deleted);
+    if(!l){ wrap.innerHTML = '<div class="empty">Не найдено</div>'; return; }
+    const items = (l.items || []).filter(i => !i.deleted);
 
     if(isAdminViewing){
       wrap.innerHTML = `
@@ -672,16 +797,20 @@ async function loadWishlist(s){
         </div>
         <div class="card">
           <h2>Позиции (${items.length})</h2>
-          ${items.length? items.map(i=>renderItemRow(i)).join("") : '<div class="empty">Пусто</div>'}
+          ${items.length ? items.map(i => renderItemRow(i)).join("") : '<div class="empty">Пусто</div>'}
         </div>`;
-      $("btnBack").onclick = ()=>go("admin");
+      $("btnBack").onclick = () => go("admin");
       return;
     }
 
-    mutateBin(BIN_DATA, obj=>{ normData(obj);
+    // отметка о просмотре (не критично)
+    mutateBin(CONFIG.BIN_DATA, obj => {
+      normData(obj);
       const u = obj.users[s.userId]; if(!u) return obj;
-      const wl=u.wishlists.find(x=>x.wishlistId===id);
-      if(wl) wl.lastViewedAt=nowISO(); return obj; }).catch(()=>{});
+      const wl = u.wishlists.find(x => x.wishlistId === id);
+      if(wl) wl.lastViewedAt = nowISO();
+      return obj;
+    }).catch(() => {});
 
     wrap.innerHTML = `
       <div class="card">
@@ -732,7 +861,7 @@ async function loadWishlist(s){
       <div class="card">
         <h2>Позиции (${items.length})</h2>
         <div>
-          ${items.length? items.map(i=>renderItemRow(i, {
+          ${items.length ? items.map(i => renderItemRow(i, {
             actions: `
               <div class="item-actions">
                 <button class="small secondary icon-btn" data-edit="${i.itemId}" title="Редактировать">✎</button>
@@ -742,93 +871,111 @@ async function loadWishlist(s){
           })).join("") : '<div class="empty">Пусто</div>'}
         </div>
       </div>`;
-    $("btnBack").onclick = ()=>go("home");
-    $("btnShareHere").onclick = ()=>go("share",{id});
-    $("btnEditWlHere").onclick = ()=> openEditWishlist(s, id, l, ()=>loadWishlist(s));
-    $("btnShowAdd").onclick = ()=>{ $("addWrap").classList.remove("hidden"); $("btnShowAdd").classList.add("hidden"); };
-    $("btnCancelAdd").onclick = ()=>{ $("addWrap").classList.add("hidden"); $("btnShowAdd").classList.remove("hidden"); };
+
+    $("btnBack").onclick      = () => go("home");
+    $("btnShareHere").onclick = () => go("share",{id});
+    $("btnEditWlHere").onclick = () => openEditWishlist(s, id, l, () => loadWishlist(s));
+    $("btnShowAdd").onclick = () => {
+      $("addWrap").classList.remove("hidden");
+      $("btnShowAdd").classList.add("hidden");
+    };
+    $("btnCancelAdd").onclick = () => {
+      $("addWrap").classList.add("hidden");
+      $("btnShowAdd").classList.remove("hidden");
+    };
 
     let addType = "item";
-    const applyAddType = ()=>{
+    const applyAddType = () => {
       const isItem = addType === "item";
       $("itemCatWrap").classList.toggle("hidden", !isItem);
       $("itemArtWrap").classList.toggle("hidden", !isItem);
-      $("addTypeToggle").querySelectorAll("button").forEach(b=>{
+      $("addTypeToggle").querySelectorAll("button").forEach(b => {
         b.classList.toggle("active", b.dataset.type === addType);
       });
     };
-    $("addTypeToggle").querySelectorAll("button").forEach(b=>{
-      b.onclick = ()=>{ addType = b.dataset.type; applyAddType(); };
+    $("addTypeToggle").querySelectorAll("button").forEach(b => {
+      b.onclick = () => { addType = b.dataset.type; applyAddType(); };
     });
     applyAddType();
 
     let newItemImg = "";
-    $("itemImageFile").onchange = async (e)=>{
+    $("itemImageFile").onchange = async (e) => {
       try{
         const f = e.target.files[0];
         newItemImg = await readImageFile(f, 512);
         $("itemImagePrev").innerHTML = itemImgHTML({ image:newItemImg });
       }catch(err){ toast(err.message); }
     };
-    $("btnAddItem").onclick = ()=> withBusy($("btnAddItem"), async ()=>{
+
+    $("btnAddItem").onclick = () => withBusy($("btnAddItem"), async () => {
       const type = addType;
       const title = $("itemTitle").value.trim();
       if(!title){ toast("Введи наименование"); return; }
       let link = "", category = "", img = "";
       if(type === "item"){
-        link = $("itemLink").value.trim();
+        link = normUrl($("itemLink").value);
         category = $("itemCategory").value.trim();
         img = newItemImg;
-        if(!img && link){ const wbi = wbImageFromLink(link); if(wbi) img = wbi; }
+        if(!img && link){
+          const wbi = wbImageFromLink(link);
+          if(wbi) img = wbi;
+        }
       }
       const item = {
-        itemId:uid("it_"), type, title,
+        itemId: uid("it_"), type, title,
         category, link, image: img,
         note: $("itemNote").value.trim(),
         comment: $("itemComment").value.trim(),
         status: "want",
-        deleted:false,
-        createdAt:nowISO()
+        deleted: false,
+        createdAt: nowISO()
       };
-      await mutateBin(BIN_DATA, obj=>{ normData(obj);
-        const wl = obj.users[s.userId]?.wishlists.find(x=>x.wishlistId===id);
+      await mutateBin(CONFIG.BIN_DATA, obj => {
+        normData(obj);
+        const wl = obj.users[s.userId]?.wishlists.find(x => x.wishlistId === id);
         if(wl){ wl.items.push(item); wl.updatedAt = nowISO(); }
         return obj;
       });
       loadWishlist(s);
     });
-    wrap.querySelectorAll("[data-status]").forEach(b=>b.onclick=()=> withBusy(b, async()=>{
-      const wl = (ownerData.wishlists||[]).find(x=>x.wishlistId===id);
-      const it = wl?.items.find(x=>x.itemId===b.dataset.status);
+
+    wrap.querySelectorAll("[data-status]").forEach(b => b.onclick = () => withBusy(b, async () => {
+      const wl = (ownerData.wishlists || []).find(x => x.wishlistId === id);
+      const it = wl?.items.find(x => x.itemId === b.dataset.status);
       if(!it) return;
-      const next = it.status==="want" ? "booked" : it.status==="booked" ? "bought" : "want";
-      await mutateBin(BIN_DATA, obj=>{ normData(obj);
-        const w = obj.users[s.userId]?.wishlists.find(x=>x.wishlistId===id);
-        const i2 = w?.items.find(x=>x.itemId===b.dataset.status);
+      const next = it.status === "want" ? "booked" : it.status === "booked" ? "bought" : "want";
+      await mutateBin(CONFIG.BIN_DATA, obj => {
+        normData(obj);
+        const w = obj.users[s.userId]?.wishlists.find(x => x.wishlistId === id);
+        const i2 = w?.items.find(x => x.itemId === b.dataset.status);
         if(i2){ i2.status = next; w.updatedAt = nowISO(); }
         return obj;
       });
       loadWishlist(s);
     }));
-    wrap.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{
-      const wl = (ownerData.wishlists||[]).find(x=>x.wishlistId===id);
-      const it = wl?.items.find(x=>x.itemId===b.dataset.edit);
+
+    wrap.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => {
+      const wl = (ownerData.wishlists || []).find(x => x.wishlistId === id);
+      const it = wl?.items.find(x => x.itemId === b.dataset.edit);
       if(!it){ toast("Позиция не найдена"); return; }
       openEditItem(s, id, it);
     });
-    wrap.querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=> withBusy(b, async()=>{
+
+    wrap.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => withBusy(b, async () => {
       if(!confirm("Пометить позицию как удалённую?")) return;
-      await mutateBin(BIN_DATA, obj=>{ normData(obj);
-        const wl = obj.users[s.userId]?.wishlists.find(x=>x.wishlistId===id);
-        const it = wl?.items.find(x=>x.itemId===b.dataset.rm);
+      await mutateBin(CONFIG.BIN_DATA, obj => {
+        normData(obj);
+        const wl = obj.users[s.userId]?.wishlists.find(x => x.wishlistId === id);
+        const it = wl?.items.find(x => x.itemId === b.dataset.rm);
         if(it){ it.deleted = true; wl.updatedAt = nowISO(); }
         return obj;
       });
       loadWishlist(s);
     }));
-  }catch(e){ if($("wlWrap")) $("wlWrap").innerHTML='<div class="muted">Ошибка: '+esc(e.message)+'</div>'; }
+  }catch(e){
+    if($("wlWrap")) $("wlWrap").innerHTML = '<div class="muted">Ошибка: ' + esc(e.message) + '</div>';
+  }
 }
-
 function openEditWishlist(s, wlId, wl, after){
   openModal(`
     <h2>Изменить виш-лист</h2>
@@ -847,10 +994,12 @@ function openEditWishlist(s, wlId, wl, after){
       <button id="wCancel" class="secondary">Отмена</button>
     </div>`);
   let newCoverData = wl.cover || "";
-  const upd = ()=>{ $("wCoverPrev").innerHTML = wlAvatarHTML({ cover:newCoverData, title:$("wTitle").value.trim()||"?" }, "lg"); };
-  $("wTitle").oninput = ()=>{ modalError(""); upd(); };
+  const upd = () => {
+    $("wCoverPrev").innerHTML = wlAvatarHTML({ cover:newCoverData, title:$("wTitle").value.trim()||"?" }, "lg");
+  };
+  $("wTitle").oninput = () => { modalError(""); upd(); };
   upd();
-  $("wCoverFile").onchange = async (e)=>{
+  $("wCoverFile").onchange = async (e) => {
     try{
       newCoverData = await readImageFile(e.target.files[0], 512);
       modalError("");
@@ -858,13 +1007,14 @@ function openEditWishlist(s, wlId, wl, after){
     }catch(err){ modalError(err.message); toast(err.message); }
   };
   $("wCancel").onclick = closeModal;
-  $("wSave").onclick = ()=> withBusy($("wSave"), async ()=>{
+  $("wSave").onclick = () => withBusy($("wSave"), async () => {
     modalError("");
     const title = $("wTitle").value.trim();
     if(!title){ modalError("Введи название"); toast("Введи название"); return; }
     try{
-      await mutateBin(BIN_DATA, obj=>{ normData(obj);
-        const wl2 = obj.users[s.userId]?.wishlists.find(x=>x.wishlistId===wlId);
+      await mutateBin(CONFIG.BIN_DATA, obj => {
+        normData(obj);
+        const wl2 = obj.users[s.userId]?.wishlists.find(x => x.wishlistId === wlId);
         if(!wl2) throw new Error("Виш-лист не найден");
         wl2.title = title;
         wl2.cover = newCoverData;
@@ -872,9 +1022,9 @@ function openEditWishlist(s, wlId, wl, after){
         return obj;
       });
       try{
-        await mutateBin(BIN_INDEX, obj=>{
+        await mutateBin(CONFIG.BIN_INDEX, obj => {
           obj.wishlists = obj.wishlists || [];
-          const idx = obj.wishlists.find(x=>x.wishlistId===wlId);
+          const idx = obj.wishlists.find(x => x.wishlistId === wlId);
           if(idx){ idx.title = title; idx.updatedAt = nowISO(); }
           return obj;
         });
@@ -888,7 +1038,6 @@ function openEditWishlist(s, wlId, wl, after){
     }
   });
 }
-
 function openEditItem(s, wlId, item){
   const isWish = item.type === "wish";
   openModal(`
@@ -922,20 +1071,20 @@ function openEditItem(s, wlId, item){
       <button id="eCancel" class="secondary">Отмена</button>
     </div>`);
   let curImg = item.image || "";
-  const upd = ()=>{ if($("eImagePrev")) $("eImagePrev").innerHTML = itemImgHTML({ image:curImg }); };
+  const upd = () => { if($("eImagePrev")) $("eImagePrev").innerHTML = itemImgHTML({ image:curImg }); };
   upd();
   let eType = isWish ? "wish" : "item";
-  const applyType = ()=>{
+  const applyType = () => {
     $("eItemOnly").classList.toggle("hidden", eType !== "item");
-    $("eTypeToggle").querySelectorAll("button").forEach(b=>{
+    $("eTypeToggle").querySelectorAll("button").forEach(b => {
       b.classList.toggle("active", b.dataset.type === eType);
     });
   };
-  $("eTypeToggle").querySelectorAll("button").forEach(b=>{
-    b.onclick = ()=>{ eType = b.dataset.type; modalError(""); applyType(); };
+  $("eTypeToggle").querySelectorAll("button").forEach(b => {
+    b.onclick = () => { eType = b.dataset.type; modalError(""); applyType(); };
   });
   applyType();
-  $("eImageFile").onchange = async (e)=>{
+  $("eImageFile").onchange = async (e) => {
     try{
       curImg = await readImageFile(e.target.files[0], 512);
       modalError("");
@@ -943,22 +1092,26 @@ function openEditItem(s, wlId, item){
     }catch(err){ modalError(err.message); toast(err.message); }
   };
   $("eCancel").onclick = closeModal;
-  $("eSave").onclick = ()=> withBusy($("eSave"), async ()=>{
+  $("eSave").onclick = () => withBusy($("eSave"), async () => {
     modalError("");
     const title = $("eTitle").value.trim();
     if(!title){ modalError("Введи наименование"); toast("Введи наименование"); return; }
     let category = "", link = "", img = "";
     if(eType === "item"){
       category = $("eCategory").value.trim();
-      link = $("eLink").value.trim();
+      link = normUrl($("eLink").value);
       img = curImg;
-      if(!img && link){ const wbi = wbImageFromLink(link); if(wbi) img = wbi; }
+      if(!img && link){
+        const wbi = wbImageFromLink(link);
+        if(wbi) img = wbi;
+      }
     }
     try{
-      await mutateBin(BIN_DATA, obj=>{ normData(obj);
-        const wl = obj.users[s.userId]?.wishlists.find(x=>x.wishlistId===wlId);
+      await mutateBin(CONFIG.BIN_DATA, obj => {
+        normData(obj);
+        const wl = obj.users[s.userId]?.wishlists.find(x => x.wishlistId === wlId);
         if(!wl) throw new Error("Виш-лист не найден");
-        const it = wl?.items.find(x=>x.itemId===item.itemId);
+        const it = wl?.items.find(x => x.itemId === item.itemId);
         if(!it) throw new Error("Позиция не найдена");
         it.type = eType;
         it.title = title;
@@ -979,17 +1132,18 @@ function openEditItem(s, wlId, item){
     }
   });
 }
-
 function bindWishlist(s){
   bindHeader(s);
-  $("btnBack").onclick = ()=>go("home");
+  $("btnBack").onclick = () => go("home");
   loadWishlist(s);
 }
 
-// ================== ПОДЕЛИТЬСЯ ==================
-function viewShare(s){
+// =====================================================================
+//  ПОДЕЛИТЬСЯ
+// =====================================================================
+function viewShare(){
   return `
-  ${headerHTML(s)}
+  ${headerHTML()}
   <div class="row" style="margin-bottom:8px">
     <button class="small secondary" id="btnBack" style="width:auto" title="Назад">←</button>
   </div>
@@ -1028,47 +1182,49 @@ function openUserProfileModal(user, profile){
 }
 function bindShare(s){
   bindHeader(s);
-  $("btnBack").onclick = ()=>go("home");
+  $("btnBack").onclick = () => go("home");
+
   let selectedUser = null;
   const allUsers = [];
   let dataRootCache = null;
-  (async ()=>{
+
+  (async () => {
     try{
-      const users = (await apiGet(BIN_USERS, true)).users || [];
-      users.forEach(u=>{ if(u.userId!==s.userId) allUsers.push(u); });
+      const users = (await apiGet(CONFIG.BIN_USERS, true)).users || [];
+      users.forEach(u => { if(u.userId !== s.userId) allUsers.push(u); });
       dataRootCache = await getDataRoot(true);
     }catch(e){}
   })();
+
   function clearSelected(){
     selectedUser = null;
     $("btnRecipientProfile").classList.add("hidden");
     $("recipientPreview").innerHTML = "";
   }
   function showRecipientProfile(userId){
-    const u = allUsers.find(x=>x.userId===userId);
+    const u = allUsers.find(x => x.userId === userId);
     if(!u){ toast("Пользователь не найден"); return; }
     const prof = normUser(dataRootCache?.users?.[userId] || {}).profile;
     openUserProfileModal(u, prof);
   }
-  $("btnRecipientProfile").onclick = ()=>{
-    if(selectedUser) showRecipientProfile(selectedUser);
-  };
-  $("toUser").oninput = ()=>{
+  $("btnRecipientProfile").onclick = () => { if(selectedUser) showRecipientProfile(selectedUser); };
+
+  $("toUser").oninput = () => {
     const q = $("toUser").value.trim().toLowerCase();
     const box = $("suggest");
     clearSelected();
-    if(!q){ box.classList.add("hidden"); box.innerHTML=""; return; }
-    const found = allUsers.filter(u=>u.nickname.toLowerCase().includes(q)).slice(0,6);
-    if(!found.length){ box.classList.add("hidden"); box.innerHTML=""; return; }
-    box.innerHTML = found.map(u=>{
+    if(!q){ box.classList.add("hidden"); box.innerHTML = ""; return; }
+    const found = allUsers.filter(u => u.nickname.toLowerCase().includes(q)).slice(0,6);
+    if(!found.length){ box.classList.add("hidden"); box.innerHTML = ""; return; }
+    box.innerHTML = found.map(u => {
       const prof = normUser(dataRootCache?.users?.[u.userId] || {}).profile;
       return `<div data-uid="${esc(u.userId)}">${avatarHTML({nickname:u.nickname, profile:prof},"xs")}
         <span>${esc(u.nickname)}</span><span class="muted" style="margin-left:auto">${esc(u.userId)}</span></div>`;
     }).join("");
     box.classList.remove("hidden");
-    box.querySelectorAll("[data-uid]").forEach(el=>el.onclick=()=>{
+    box.querySelectorAll("[data-uid]").forEach(el => el.onclick = () => {
       selectedUser = el.dataset.uid;
-      const u = allUsers.find(x=>x.userId===selectedUser);
+      const u = allUsers.find(x => x.userId === selectedUser);
       $("toUser").value = u ? u.nickname : "";
       box.classList.add("hidden");
       $("btnRecipientProfile").classList.remove("hidden");
@@ -1083,46 +1239,57 @@ function bindShare(s){
         </div>`;
     });
   };
-  $("btnSend").onclick = ()=> withBusy($("btnSend"), async ()=>{
+
+  $("btnSend").onclick = () => withBusy($("btnSend"), async () => {
     let toUser = selectedUser;
     if(!toUser){
       const raw = $("toUser").value.trim();
-      const match = allUsers.find(u=>u.userId===raw || u.nickname.toLowerCase()===raw.toLowerCase());
+      const match = allUsers.find(u => u.userId === raw || u.nickname.toLowerCase() === raw.toLowerCase());
       if(match) toUser = match.userId;
     }
     if(!toUser){ toast("Выбери получателя"); return; }
+
     const comment = $("comment").value.trim();
-    const hide = { title:$("hideTitle").checked, note:$("hideNote").checked,
-      category:$("hideCategory").checked, articles:$("hideArticles").checked };
+    const hide = {
+      title: $("hideTitle").checked,
+      note: $("hideNote").checked,
+      category: $("hideCategory").checked,
+      articles: $("hideArticles").checked
+    };
     const showDone = $("showDone").checked;
     const wlId = state.params.id;
     try{
       const dataAll = (await getDataRoot(true)).users;
-      const wl = (dataAll[s.userId]?.wishlists||[]).find(x=>x.wishlistId===wlId);
+      const wl = (dataAll[s.userId]?.wishlists || []).find(x => x.wishlistId === wlId);
       if(!wl){ toast("Виш-лист не найден"); return; }
       const shareId = uid("sh_");
       const snapshot = JSON.parse(JSON.stringify(wl));
       const sentRecord = { shareId, wishlistId:wlId, toUserId:toUser, comment, hide, showDone, sentAt:nowISO(), snapshot };
-      await mutateBin(BIN_DATA, obj=>{ normData(obj);
+      await mutateBin(CONFIG.BIN_DATA, obj => {
+        normData(obj);
         obj.users[s.userId] = normUser(obj.users[s.userId] || {});
         obj.users[s.userId].sentShares.push(sentRecord);
         obj.users[toUser] = normUser(obj.users[toUser] || {});
         obj.users[toUser].receivedShares.push({ ...sentRecord, fromUserId:s.userId, fromNickname:s.nickname });
-        obj.users[toUser].notifications.push({ type:"share", shareId, fromNickname:s.nickname, wishlistTitle:wl.title, at:nowISO() });
+        obj.users[toUser].notifications.push({
+          type:"share", shareId, fromNickname:s.nickname, wishlistTitle:wl.title, at:nowISO()
+        });
         return obj;
       });
       toast("Отправлено");
       go("home");
-    }catch(e){ toast("Ошибка: "+e.message); }
+    }catch(e){ toast(e.message); }
   });
 }
 
-// ================== ИНБОКС ==================
+// =====================================================================
+//  ИНБОКС (Отправленные / Полученные)
+// =====================================================================
 function viewInbox(s){
   const tab = state.params.tab || "received";
-  const title = tab==="received" ? "Полученные" : "Отправленные";
+  const title = tab === "received" ? "Полученные" : "Отправленные";
   return `
-  ${headerHTML(s)}
+  ${headerHTML()}
   <div class="page-head">
     <button class="back-btn" id="btnBack" title="Назад">←</button>
     <h2>${title}</h2>
@@ -1135,22 +1302,22 @@ async function loadInbox(s){
     const d = await getUserData(s.userId, true);
     const wrap = $("inboxWrap");
     if(!wrap) return;
-    const list = tab==="received" ? d.receivedShares : d.sentShares;
+    const list = tab === "received" ? d.receivedShares : d.sentShares;
     if(!list.length){
-      wrap.innerHTML = tab==="received"
+      wrap.innerHTML = tab === "received"
         ? '<div class="empty">У вас нет полученных виш-листов</div>'
         : '<div class="empty">У вас нет отправленных виш-листов</div>';
       return;
     }
-    list.sort((a,b)=>(b.sentAt||"").localeCompare(a.sentAt||""));
+    list.sort((a,b) => (b.sentAt||"").localeCompare(a.sentAt||""));
     const dataRoot = await getDataRoot(true);
-    wrap.innerHTML = list.map(sh=>{
+    wrap.innerHTML = list.map(sh => {
       const snap = sh.snapshot || {};
-      const items = (snap.items||[]).filter(i=> !i.deleted && (sh.showDone || i.status!=="bought"));
+      const items = (snap.items || []).filter(i => !i.deleted && (sh.showDone || i.status !== "bought"));
       const fromId = sh.fromUserId;
       const fromNick = sh.fromNickname || fromId;
       const fromProfile = fromId ? normUser(dataRoot.users[fromId]||{}).profile : {};
-      const wlPreview = (tab==="received")
+      const wlPreview = (tab === "received")
         ? `<div class="row" style="align-items:flex-start;margin:6px 0">
              ${wlAvatarHTML({ cover:snap.cover, title:snap.title },"xs")}
              <div style="flex:1;min-width:0">
@@ -1160,7 +1327,7 @@ async function loadInbox(s){
            </div>`
         : `<div class="item-title">${sh.hide?.title ? "«название скрыто»" : esc(snap.title||"")}</div>`;
       return `<div class="card">
-        ${tab==="received" ? `
+        ${tab === "received" ? `
           <div class="row" style="align-items:center;margin-bottom:6px">
             ${avatarHTML({ nickname:fromNick, profile:fromProfile }, "xs")}
             <div style="flex:1;min-width:0">
@@ -1169,28 +1336,28 @@ async function loadInbox(s){
             </div>
           </div>` : ''}
         ${wlPreview}
-        ${tab==="sent" ? `<div class="item-meta">Кому: ${esc(sh.toUserId)} • ${fmtDate(sh.sentAt)}</div>` : ''}
-        ${sh.comment?`<div class="item-meta">💬 ${esc(sh.comment)}</div>`:''}
-        ${items.length? items.map(i=>renderItemRow(i, { hide: sh.hide })).join("") : '<div class="empty">Позиции скрыты или пусты</div>'}
-        ${tab==="sent" ? `<div class="row" style="margin-top:8px">
+        ${tab === "sent" ? `<div class="item-meta">Кому: ${esc(sh.toUserId)} • ${fmtDate(sh.sentAt)}</div>` : ''}
+        ${sh.comment ? `<div class="item-meta">💬 ${esc(sh.comment)}</div>` : ''}
+        ${items.length ? items.map(i => renderItemRow(i, { hide: sh.hide })).join("") : '<div class="empty">Позиции скрыты или пусты</div>'}
+        ${tab === "sent" ? `<div class="row" style="margin-top:8px">
             <button class="small danger" data-del-share="${esc(sh.shareId)}">Удалить</button>
           </div>` : ''}
       </div>`;
     }).join("");
-    wrap.querySelectorAll("[data-del-share]").forEach(b=>b.onclick=()=> withBusy(b, async()=>{
+    wrap.querySelectorAll("[data-del-share]").forEach(b => b.onclick = () => withBusy(b, async () => {
       const shareId = b.dataset.delShare;
       if(!confirm("Удалить отправленный виш-лист? Получатель больше не увидит его.")) return;
-      await mutateBin(BIN_DATA, obj=>{
+      await mutateBin(CONFIG.BIN_DATA, obj => {
         normData(obj);
         const me = normUser(obj.users[s.userId] || {});
-        const rec = me.sentShares.find(x=>x.shareId===shareId);
+        const rec = me.sentShares.find(x => x.shareId === shareId);
         const toUserId = rec?.toUserId;
-        me.sentShares = me.sentShares.filter(x=>x.shareId!==shareId);
+        me.sentShares = me.sentShares.filter(x => x.shareId !== shareId);
         obj.users[s.userId] = me;
         if(toUserId && obj.users[toUserId]){
           const other = normUser(obj.users[toUserId]);
-          other.receivedShares = other.receivedShares.filter(x=>x.shareId!==shareId);
-          other.notifications = (other.notifications||[]).filter(n=>n.shareId!==shareId);
+          other.receivedShares = other.receivedShares.filter(x => x.shareId !== shareId);
+          other.notifications = (other.notifications||[]).filter(n => n.shareId !== shareId);
           obj.users[toUserId] = other;
         }
         return obj;
@@ -1198,18 +1365,22 @@ async function loadInbox(s){
       toast("Удалено");
       loadInbox(s);
     }));
-  }catch(e){ if($("inboxWrap")) $("inboxWrap").innerHTML='<div class="muted">Ошибка: '+esc(e.message)+'</div>'; }
+  }catch(e){
+    if($("inboxWrap")) $("inboxWrap").innerHTML = '<div class="muted">Ошибка: ' + esc(e.message) + '</div>';
+  }
 }
 function bindInbox(s){
   bindHeader(s);
-  $("btnBack").onclick = ()=>go("home");
+  $("btnBack").onclick = () => go("home");
   loadInbox(s);
 }
 
-// ================== АДМИН ==================
-function viewAdmin(s){
+// =====================================================================
+//  АДМИН
+// =====================================================================
+function viewAdmin(){
   return `
-  ${headerHTML(s)}
+  ${headerHTML()}
   <div class="row" style="margin-bottom:8px">
     <button class="small secondary" id="btnBack" style="width:auto" title="Назад">←</button>
   </div>
@@ -1218,22 +1389,22 @@ function viewAdmin(s){
 }
 async function loadAdmin(s){
   try{
-    const users = (await apiGet(BIN_USERS, true)).users || [];
+    const users = (await apiGet(CONFIG.BIN_USERS, true)).users || [];
     const allData = (await getDataRoot(true)).users || {};
     const wrap = $("adminWrap");
     if(!wrap) return;
-    wrap.innerHTML = users.map(u=>{
+    wrap.innerHTML = users.map(u => {
       const d = normUser(allData[u.userId] || {});
       const lists = d.wishlists;
       return `<div class="card">
         <div class="row" style="align-items:flex-start">${avatarHTML({nickname:u.nickname, profile:d.profile},"lg")}
           <div style="flex:1;min-width:0"><div class="item-title">${esc(u.nickname)} <span class="badge">${u.role}</span></div>
           <div class="item-meta">ID: ${esc(u.userId)}</div>
-          ${d.profile.bio?`<div class="bio">${esc(d.profile.bio)}</div>`:''}</div>
+          ${d.profile.bio ? `<div class="bio">${esc(d.profile.bio)}</div>` : ''}</div>
         </div>
         <div class="item-meta" style="margin-top:6px">Листов: ${lists.length} • отправлено: ${d.sentShares.length} • получено: ${d.receivedShares.length}</div>
-        ${lists.map(l=>{
-          const items = (l.items||[]).filter(i=>!i.deleted);
+        ${lists.map(l => {
+          const items = (l.items || []).filter(i => !i.deleted);
           return `<div class="admin-box">
             <div class="row" style="align-items:flex-start">
               ${wlAvatarHTML(l,"xs")}
@@ -1242,7 +1413,7 @@ async function loadAdmin(s){
                 <div class="item-meta">${esc(l.wishlistId)} • позиций: ${items.length}</div>
               </div>
             </div>
-            ${items.map(i=>`<div class="item-row" style="padding:6px 0">
+            ${items.map(i => `<div class="item-row" style="padding:6px 0">
               ${itemImgHTML(i)}
               <div style="flex:1;min-width:0"><div class="item-meta">• ${esc(i.title)} ${typeBadge(i.type)} ${statusBadge(i.status)}</div></div>
             </div>`).join("")}
@@ -1250,24 +1421,40 @@ async function loadAdmin(s){
         }).join("")}
       </div>`;
     }).join("");
-  }catch(e){ if($("adminWrap")) $("adminWrap").innerHTML='<div class="muted">Ошибка: '+esc(e.message)+'</div>'; }
+  }catch(e){
+    if($("adminWrap")) $("adminWrap").innerHTML = '<div class="muted">Ошибка: ' + esc(e.message) + '</div>';
+  }
 }
 function bindAdmin(s){
   bindHeader(s);
-  $("btnBack").onclick = ()=>go("home");
+  $("btnBack").onclick = () => go("home");
   loadAdmin(s);
 }
 
-// ================== СТАРТ ==================
+// =====================================================================
+//  СТАРТ
+// =====================================================================
 (async function init(){
+  // Проверяем, что ключ вообще заполнен
+  if(!CONFIG.MASTER_KEY || /ВСТАВЬТЕ/.test(CONFIG.MASTER_KEY)){
+    console.warn("MASTER_KEY не задан. Впишите ключ в CONFIG.MASTER_KEY.");
+  }
+
+  // Если админа нет — создаём (но не трогаем остальные данные)
   try{
-    const usersRoot = await apiGet(BIN_USERS, true);
+    const usersRoot = await apiGet(CONFIG.BIN_USERS, true);
     const users = usersRoot.users || [];
-    if(!users.some(u=>u.role==="admin")){
-      await mutateBin(BIN_USERS, obj=>{
+    if(!users.some(u => u.role === "admin")){
+      await mutateBin(CONFIG.BIN_USERS, obj => {
         obj.users = obj.users || [];
-        if(!obj.users.some(u=>u.role==="admin")){
-          obj.users.push({ userId:uid("u_"), nickname:"Антон", password:"31441537", role:"admin", createdAt:nowISO() });
+        if(!obj.users.some(u => u.role === "admin")){
+          obj.users.push({
+            userId: uid("u_"),
+            nickname: "Антон",
+            password: "31441537",
+            role: "admin",
+            createdAt: nowISO()
+          });
         }
         return obj;
       });
@@ -1277,14 +1464,153 @@ function bindAdmin(s){
   const s = getSession();
   if(s){
     try{
-      const users = (await apiGet(BIN_USERS, true)).users || [];
-      const u = users.find(x=>x.userId===s.userId);
-      if(u){ setSession({ userId:u.userId, nickname:u.nickname, role:u.role }); state.page="home"; }
-      else { setSession(null); state.page="login"; }
-    }catch(e){ state.page="home"; }
-  }else{ state.page="login"; }
+      const users = (await apiGet(CONFIG.BIN_USERS, true)).users || [];
+      const u = users.find(x => x.userId === s.userId);
+      if(u){
+        setSession({ userId:u.userId, nickname:u.nickname, role:u.role });
+        state.page = "home";
+      }else{
+        setSession(null);
+        state.page = "login";
+      }
+    }catch(e){ state.page = "home"; }
+  }else{
+    state.page = "login";
+  }
   render();
 })();
 </script>
 </body>
 </html>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
