@@ -109,6 +109,7 @@
   .type-toggle button.active{background:var(--accent);color:#fff}
   .form-error{color:var(--danger);font-size:13px;margin:6px 0 0;min-height:1em}
   .banner{background:#ffe0b3;color:#8a4b00;padding:10px 12px;border-radius:10px;font-size:13px;margin-bottom:10px}
+  .banner.error{background:#ffd6d6;color:#8a1b1b}
 </style>
 </head>
 <body>
@@ -118,17 +119,15 @@
 
 <script>
 // =====================================================================
-//  КОНФИГ  —  ЗАМЕНИТЕ ЗНАЧЕНИЯ НА СВОИ
+//  КОНФИГ
 // =====================================================================
 const CONFIG = {
-  // ID бинов из консоли JSONBin
   BIN_USERS: "6b0dcb0c9ae09061bb8cc1fc",
   BIN_DATA:  "6b0dcb549ae09061bb8cc2db",
   BIN_INDEX: "6b0dcb8f75de94618d387243",
 
-  // ВАЖНО: MASTER_KEY виден любому, кто откроет страницу.
-  // Для продакшена используйте Access Key с правами Read/Update.
-  MASTER_KEY: "$2a$10$Nqx9mn6mfp/dpaVJ5INXJeuon7/ZGPVm8IQ6Gaqm9D0sp5bp6KR.e",
+  // Вставлен новый Master Key
+  MASTER_KEY: "$2a$10$sTjhu1E2Dvb3oaMDPh8Ape18TxT3hmPFmjYADqvrMS7hQqtfiOFLG",
 
   API: "https://api.jsonbin.io/v3/b/",
   CACHE_TTL: 8000
@@ -241,7 +240,8 @@ async function apiGet(binId, force=false){
     headers: apiHeaders(),
     cache: "no-store"
   });
-  if(r.status === 403) throw new Error("Нет доступа к данным (403). Проверьте MASTER_KEY и ID бина.");
+  if(r.status === 403) throw new Error("403: бин " + binId + " не принадлежит аккаунту или ключ неверный");
+  if(r.status === 404) throw new Error("404: бин " + binId + " не найден");
   if(!r.ok) throw new Error("GET " + r.status);
   const j = await r.json();
   const rec = j.record || {};
@@ -255,19 +255,42 @@ async function apiPut(binId, data){
     headers: apiHeaders(),
     body: JSON.stringify(data)
   });
-  if(r.status === 403) throw new Error("Нет прав на запись (403). Проверьте MASTER_KEY.");
+  if(r.status === 403) throw new Error("403: нет прав на запись в бин " + binId);
+  if(r.status === 404) throw new Error("404: бин " + binId + " не найден");
   if(!r.ok) throw new Error("PUT " + r.status);
   if(binId === CONFIG.BIN_USERS){ CACHE.users = data; CACHE.ts.users = Date.now(); }
   if(binId === CONFIG.BIN_DATA){  CACHE.data = data;  CACHE.ts.data = Date.now(); }
   return r.json();
 }
-// Атомарная мутация: всегда читаем свежие данные, потом пишем.
 async function mutateBin(binId, fn){
   const cur = await apiGet(binId, true);
   const clone = JSON.parse(JSON.stringify(cur || {}));
   const next = fn(clone) ?? clone;
   await apiPut(binId, next);
   return next;
+}
+
+// Проверка доступности всех бинов при старте
+async function checkBins(){
+  const problems = [];
+  const bins = [
+    ["BIN_USERS", CONFIG.BIN_USERS],
+    ["BIN_DATA",  CONFIG.BIN_DATA],
+    ["BIN_INDEX", CONFIG.BIN_INDEX]
+  ];
+  for(const [name, id] of bins){
+    try{
+      const r = await fetch(CONFIG.API + id + "/latest", {
+        method: "GET",
+        headers: apiHeaders(),
+        cache: "no-store"
+      });
+      if(!r.ok) problems.push(`${name} (${id}) → HTTP ${r.status}`);
+    }catch(e){
+      problems.push(`${name} (${id}) → ${e.message}`);
+    }
+  }
+  return problems;
 }
 
 // =====================================================================
@@ -803,7 +826,6 @@ async function loadWishlist(s){
       return;
     }
 
-    // отметка о просмотре (не критично)
     mutateBin(CONFIG.BIN_DATA, obj => {
       normData(obj);
       const u = obj.users[s.userId]; if(!u) return obj;
@@ -1283,7 +1305,7 @@ function bindShare(s){
 }
 
 // =====================================================================
-//  ИНБОКС (Отправленные / Полученные)
+//  ИНБОКС
 // =====================================================================
 function viewInbox(s){
   const tab = state.params.tab || "received";
@@ -1435,12 +1457,18 @@ function bindAdmin(s){
 //  СТАРТ
 // =====================================================================
 (async function init(){
-  // Проверяем, что ключ вообще заполнен
-  if(!CONFIG.MASTER_KEY || /ВСТАВЬТЕ/.test(CONFIG.MASTER_KEY)){
-    console.warn("MASTER_KEY не задан. Впишите ключ в CONFIG.MASTER_KEY.");
+  // Проверяем доступность бинов и показываем баннер, если что-то не так
+  const problems = await checkBins();
+  if(problems.length){
+    console.warn("Проблемы с бинами:", problems);
+    const banner = document.createElement("div");
+    banner.className = "banner error";
+    banner.innerHTML = "Проблемы с бинами JSONBin:<br>" + problems.map(esc).join("<br>") +
+      "<br>Пересоздайте эти бины в своём аккаунте и обновите ID в CONFIG.";
+    document.querySelector(".app").prepend(banner);
   }
 
-  // Если админа нет — создаём (но не трогаем остальные данные)
+  // Создаём админа, если его нет (но не трогаем остальные данные)
   try{
     const usersRoot = await apiGet(CONFIG.BIN_USERS, true);
     const users = usersRoot.users || [];
@@ -1482,135 +1510,3 @@ function bindAdmin(s){
 </script>
 </body>
 </html>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
